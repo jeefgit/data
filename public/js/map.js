@@ -292,7 +292,7 @@
       return layer;
     }
 
-    mountTiles(2); // TEMP-VERIFY
+    mountTiles(0);
 
     trackLayer = global.L.layerGroup().addTo(map);
     liveLayer = global.L.layerGroup().addTo(map);

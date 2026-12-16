@@ -13,7 +13,7 @@ where py >nul 2>nul
 if errorlevel 1 (
   where python >nul 2>nul
   if errorlevel 1 (
-    echo [错误] 未检测到 Python,请先安装 Python 3.5
+    echo [错误] 未检测到 Python,请先安装 Python 3.9+
     echo        下载地址: https://www.python.org/downloads/
     pause
     exit /b 1
@@ -37,7 +37,7 @@ if not exist ".venv\Scripts\python.exe" (
   echo [信息] 虚拟环境已存在,跳过创建。
 )
 
-".venv\Scripts\python.exe" -c "import psycopg" >nul 2>nul
+".venv\Scripts\python.exe" -c "import psycopg2" >nul 2>nul
 if errorlevel 1 (
   echo [信息] 安装依赖...
   ".venv\Scripts\python.exe" -m pip install -r requirements.txt

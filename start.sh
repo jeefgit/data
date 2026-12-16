@@ -47,7 +47,7 @@ ensure_environment() {
   elif command -v python >/dev/null 2>&1; then
     PYTHON=python
   else
-    echo "[错误] 未检测到 Python,请先安装 Python 3.5。"
+    echo "[错误] 未检测到 Python,请先安装 Python 3.9 或更高版本。"
     echo "       下载地址: https://www.python.org/downloads/"
     exit 1
   fi
