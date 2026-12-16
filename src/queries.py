@@ -160,7 +160,7 @@ def get_summary(car_id_input, days_input):
     )
     total_charges = db.query(
         """select count(*)::int as n, coalesce(sum(charge_energy_added), 0) as kwh,
-                  coalesce(sum(cost), 0) as cost
+                  coalesce(sum(cost), 0) as cost, coalesce(sum(duration_min), 0)::int as minutes
            from charging_processes where car_id = %s""",
         (car_id,),
     )
@@ -179,8 +179,30 @@ def get_summary(car_id_input, days_input):
     period_energy = db.query(_PERIOD_ENERGY_SQL, (car_id, days))
     total_energy = db.query(_TOTAL_ENERGY_SQL, (car_id,))
     versions = db.query("select count(*)::int as n from updates where car_id = %s", (car_id,))
+    period_battery = db.query(
+        """select min(battery_level) as min_level, max(battery_level) as max_level,
+                  avg(battery_level) as avg_level
+           from positions
+           where car_id = %s and date >= (now() at time zone 'UTC') - make_interval(days => %s)""",
+        (car_id, days),
+    )
 
     p = position[0] if position else None
+    pb = period_battery[0] if period_battery else {}
+    level = _num(p.get("battery_level"), None) if p else None
+    rated = _num(p.get("rated_battery_range_km"), None) if p else None
+    full_range = (rated / (level / 100.0)) if (rated is not None and level is not None and level > 0) else None
+    battery_info = {
+        "level": level,
+        "usableLevel": _num(p.get("usable_battery_level"), None) if p else None,
+        "ratedRange": rated,
+        "idealRange": _num(p.get("ideal_battery_range_km"), None) if p else None,
+        "estRange": _num(p.get("est_battery_range_km"), None) if p else None,
+        "fullRangeEstimate": round(full_range, 1) if full_range is not None else None,
+        "periodMinLevel": _num(pb.get("min_level"), None),
+        "periodMaxLevel": _num(pb.get("max_level"), None),
+        "periodAvgLevel": _num(pb.get("avg_level"), None),
+    }
     s = state[0] if state else None
     td = total_drives[0]
     tc = total_charges[0]
@@ -202,6 +224,7 @@ def get_summary(car_id_input, days_input):
             "softwareAt": software[0]["start_date"] if software else None,
             "updateCount": versions[0]["n"],
         },
+        "battery": battery_info,
         "totals": {
             "drives": td["drives"],
             "distance": total_distance,
@@ -213,6 +236,7 @@ def get_summary(car_id_input, days_input):
             "charges": tc["n"],
             "chargeKwh": _num(tc["kwh"], 0.0),
             "chargeCost": _num(tc["cost"], 0.0),
+            "chargeMinutes": tc["minutes"],
             "efficiency": (total_kwh / total_distance) * 100 if total_distance > 0 else None,
         },
         "period": {

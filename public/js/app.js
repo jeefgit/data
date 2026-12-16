@@ -309,6 +309,30 @@
     html += kv('最后数据', pos.date ? esc(C.fmt.datetime(pos.date)) : '--');
     html += '</div>';
 
+    var bat = s.battery || {};
+    var levelRange =
+      isNum(bat.periodMinLevel) && isNum(bat.periodMaxLevel)
+        ? n(bat.periodMinLevel, 0) + '% → ' + n(bat.periodMaxLevel, 0) + '%'
+        : '--';
+    html += '<div class="battery-info"><div class="tpms-title">电池信息</div><div class="kv-grid">';
+    html += kv('当前电量', esc(C.fmt.pct(bat.level)));
+    html += kv('可用电量', esc(C.fmt.pct(bat.usableLevel)));
+    html += kv('额定续航', esc(C.fmt.km(bat.ratedRange, 1)));
+    html += kv('理想续航', esc(C.fmt.km(bat.idealRange, 1)));
+    html += kv('估算续航', esc(C.fmt.km(bat.estRange, 1)));
+    html += kv('满电续航估算', esc(C.fmt.km(bat.fullRangeEstimate, 1)));
+    html += kv('期间电量区间', levelRange);
+    html += kv('期间平均电量', esc(C.fmt.pct(bat.periodAvgLevel, 1)));
+    html += '</div></div>';
+
+    var tot = s.totals || {};
+    html += '<div class="battery-info"><div class="tpms-title">累计充电</div><div class="kv-grid">';
+    html += kv('累计充电次数', n(tot.charges, 0) + ' 次');
+    html += kv('累计充入电量', esc(C.fmt.kwh(tot.chargeKwh, 1)));
+    html += kv('累计充电费用', esc(C.fmt.cny(tot.chargeCost)));
+    html += kv('累计充电时长', esc(C.fmt.duration(tot.chargeMinutes)));
+    html += '</div></div>';
+
     html += '<div class="tpms"><div class="tpms-title">胎压 · bar</div><div class="tpms-grid">';
     html += tpmsCell('左前', pos.tpms_pressure_fl);
     html += tpmsCell('右前', pos.tpms_pressure_fr);

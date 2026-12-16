@@ -483,6 +483,10 @@ button {
   text-overflow: ellipsis;
 }
 
+.battery-info {
+  margin-top: 13px;
+}
+
 .tpms {
   margin-top: 13px;
 }

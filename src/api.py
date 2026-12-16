@@ -74,10 +74,25 @@ def _demo_summary(days_input):
     period_energy = _sum_key(all_rows, "energy_kwh")
     period_minutes = _sum_key(all_rows, "minutes")
     battery = last["battery"]
+    levels = [row["battery"] for row in all_rows] or [battery]
+    rated_range = battery * 4.1
 
     return {
         "demo": True,
         "car": DEMO_CAR,
+        "battery": {
+            "level": demo.round(battery),
+            "usableLevel": demo.round(battery),
+            "ratedRange": demo.round(rated_range, 1),
+            "idealRange": demo.round(battery * 4.15, 1),
+            "estRange": demo.round(battery * 3.7, 1),
+            "fullRangeEstimate": demo.round(rated_range / (battery / 100.0), 1)
+            if battery > 0
+            else None,
+            "periodMinLevel": demo.round(min(levels)),
+            "periodMaxLevel": demo.round(max(levels)),
+            "periodAvgLevel": demo.round(sum(levels) / len(levels), 1),
+        },
         "status": {
             "state": "asleep",
             "stateSince": from_ms(now_ms() - 47 * 60000),
@@ -116,6 +131,7 @@ def _demo_summary(days_input):
             "charges": 51,
             "chargeKwh": demo.round(total_charge_kwh, 2),
             "chargeCost": demo.round(total_cost, 2),
+            "chargeMinutes": 51 * 42,
             "efficiency": demo.round((total_energy / total_distance) * 100, 1)
             if total_distance > 0
             else None,
