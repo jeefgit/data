@@ -122,6 +122,26 @@ bash start.sh          # 前台运行（默认）
 
 Windows 下把 `.venv/bin/python` 换成 `.venv\Scripts\python`。`health_check.py` 连接失败时会打印数据库地址与排查建议，并以退出码 1 结束；`api_smoke.py` 会在任一用例失败时以退出码 1 结束，便于接入 CI 或计划任务。
 
+### 数据库备份与恢复
+
+Python 脚本从项目根目录的 `.env` 读取数据库连接配置，支持备份及恢复：
+
+```powershell
+# 备份到用户目录下的 teslamate-backups
+python tools\backup_database.py backup
+
+# 需要更高权限的备份账号时可指定用户和输出目录
+python tools\backup_database.py backup --user postgres --output-dir "E:\Backups\TeslaMate"
+```
+
+恢复时脚本会先创建一个**不能已存在**的新数据库，避免覆盖现有数据库；使用具备创建数据库和恢复权限的账号。若数据库已存在，请另选新名称。恢复失败时新数据库可能只恢复了一部分，删除该测试库后再重试。
+
+```powershell
+python tools\backup_database.py restore "C:\Users\you\teslamate-backups\teslamate_20261216_150000_000000.dump" --database teslamate_restore --user postgres
+```
+
+运行前需安装 PostgreSQL 客户端工具（`pg_dump`、`pg_restore`、`createdb`）并加入 `PATH`；备份会提示输入数据库密码，恢复时创建数据库和导入数据各提示一次。备份包含单个数据库的结构和数据，不包含整个 PostgreSQL 实例的全局角色；恢复到其他实例前，需先准备好数据库对象原先所属的角色。备份文件请妥善保管，并复制到其他磁盘或安全的远端位置。
+
 ## 配置项
 
 配置来自项目根目录的 `.env`。系统环境变量优先于 `.env`，便于临时覆盖。仓库中只提交 `.env.example`，不要提交 `.env`。
@@ -200,7 +220,8 @@ tesla-dashboard/
 ├─ tools/
 │  ├─ health_check.py       # 数据库自检
 │  ├─ api_smoke.py          # 接口冒烟测试
-│  └─ demo_check.py         # 演示数据一致性检查
+│  ├─ demo_check.py         # 演示数据一致性检查
+│  └─ backup_database.py    # PostgreSQL 数据库备份与恢复
 ├─ docs/
 │  └─ 开发计划.md           # 方案、表结构、API 契约、验收清单
 └─ README.md
