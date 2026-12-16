@@ -41,6 +41,27 @@ def _num(value, default=0.0) -> float:
     return util.to_float(value, default)
 
 
+def _downsample_track(points, max_points=1000):
+    """去掉连续重复坐标，并在点数过多时均匀抽样，保留首尾点与完整轨迹形状。"""
+    if not points:
+        return []
+    deduped = []
+    last = None
+    for p in points:
+        key = (p.get("latitude"), p.get("longitude"))
+        if key != last:
+            deduped.append(p)
+            last = key
+    n = len(deduped)
+    if n <= max_points:
+        return deduped
+    step = (n - 1) / float(max_points - 1)
+    sampled = [deduped[int(round(i * step))] for i in range(max_points)]
+    sampled[0] = deduped[0]
+    sampled[-1] = deduped[-1]
+    return sampled
+
+
 def _coord_label(lat, lng):
     """TeslaMate 尚未反查地址时，用经纬度兜底展示。"""
     la = util.to_float(lat, None)
@@ -458,9 +479,10 @@ def get_drive(drive_id):
 
     track = db.query(
         """select date, latitude, longitude, speed, power, battery_level, elevation, inside_temp, outside_temp
-           from positions where drive_id = %s order by date limit 4000""",
+           from positions where drive_id = %s order by date asc""",
         (drive_id,),
     )
+    track = _downsample_track(track, 2000)
     energy = energy_for_drives([drive_id])
 
     return {
@@ -579,12 +601,12 @@ def get_live(car_id_input):
     recent = db.query(
         """select date, latitude, longitude from positions
            where car_id = %s and date >= (now() at time zone 'UTC') - interval '24 hours'
-           order by date desc limit 500""",
+           order by date asc""",
         (car_id,),
     )
 
     return {
         "position": position[0] if position else None,
         "state": state[0] if state else None,
-        "recent": list(reversed(recent)),
+        "recent": _downsample_track(recent, 1000),
     }
