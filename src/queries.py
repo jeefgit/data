@@ -8,7 +8,7 @@
 
 from datetime import datetime, timezone
 
-from . import config, db, util
+from . import config, db, geocode, util
 
 TZ = config.app.tz
 
@@ -39,6 +39,15 @@ def bucket_for(days: int) -> int:
 
 def _num(value, default=0.0) -> float:
     return util.to_float(value, default)
+
+
+def _coord_label(lat, lng):
+    """TeslaMate 尚未反查地址时，用经纬度兜底展示。"""
+    la = util.to_float(lat, None)
+    ln = util.to_float(lng, None)
+    if la is None or ln is None:
+        return None
+    return "%.5f, %.5f" % (la, ln)
 
 
 def resolve_car_id(car_id):
@@ -336,10 +345,14 @@ def get_drives(car_id_input, days_input, limit_input, offset_input):
                   d.start_rated_range_km, d.end_rated_range_km,
                   d.start_ideal_range_km, d.end_ideal_range_km,
                   d.start_address_id, d.end_address_id,
-                  sa.display_name as start_address, ea.display_name as end_address
+                  sa.display_name as start_address, ea.display_name as end_address,
+                  sp.latitude as start_lat, sp.longitude as start_lng,
+                  ep.latitude as end_lat, ep.longitude as end_lng
            from drives d
            left join addresses sa on sa.id = d.start_address_id
            left join addresses ea on ea.id = d.end_address_id
+           left join positions sp on sp.id = d.start_position_id
+           left join positions ep on ep.id = d.end_position_id
            where d.car_id = %s and d.start_date >= (now() at time zone 'UTC') - make_interval(days => %s)
            order by d.start_date desc
            limit %s offset %s""",
@@ -353,12 +366,33 @@ def get_drives(car_id_input, days_input, limit_input, offset_input):
 
     ids = [row["id"] for row in rows]
     energy = energy_for_drives(ids)
+
+    # TeslaMate 尚未反查地址时，批量用经纬度查中文地名
+    need = []
+    for row in rows:
+        if not row["start_address"]:
+            need.append((row["start_lat"], row["start_lng"]))
+        if not row["end_address"]:
+            need.append((row["end_lat"], row["end_lng"]))
+    names = geocode.reverse_many(need) if need else []
+    name_idx = 0
+
     items = []
     for row in rows:
         kwh = energy.get(row["id"], 0.0)
         duration = row["duration_min"]
         hours = duration / 60 if duration else 0
         distance = _num(row["distance"], 0.0)
+        if row["start_address"]:
+            start_address = row["start_address"]
+        else:
+            start_address = names[name_idx] or _coord_label(row["start_lat"], row["start_lng"])
+            name_idx += 1
+        if row["end_address"]:
+            end_address = row["end_address"]
+        else:
+            end_address = names[name_idx] or _coord_label(row["end_lat"], row["end_lng"])
+            name_idx += 1
         items.append(
             {
                 "id": row["id"],
@@ -374,8 +408,8 @@ def get_drives(car_id_input, days_input, limit_input, offset_input):
                 "descent": row["descent"],
                 "startRange": _num(row["start_rated_range_km"], None) or None,
                 "endRange": _num(row["end_rated_range_km"], None) or None,
-                "startAddress": row["start_address"],
-                "endAddress": row["end_address"],
+                "startAddress": start_address,
+                "endAddress": end_address,
                 "energyKwh": kwh,
                 "avgSpeed": distance / hours if hours > 0 else None,
                 "efficiency": (kwh / distance) * 100 if distance > 0 else None,
@@ -399,16 +433,28 @@ def get_drive(drive_id):
 
     drive = db.query(
         """select d.*, sa.display_name as start_address, ea.display_name as end_address,
-                  sa.latitude as start_lat, sa.longitude as start_lng,
-                  ea.latitude as end_lat, ea.longitude as end_lng
+                  sp.latitude as start_lat, sp.longitude as start_lng,
+                  ep.latitude as end_lat, ep.longitude as end_lng
            from drives d
            left join addresses sa on sa.id = d.start_address_id
            left join addresses ea on ea.id = d.end_address_id
+           left join positions sp on sp.id = d.start_position_id
+           left join positions ep on ep.id = d.end_position_id
            where d.id = %s""",
         (drive_id,),
     )
     if not drive:
         raise ValueError("行程不存在")
+
+    d = dict(drive[0])
+    if not d.get("start_address"):
+        d["start_address"] = geocode.reverse(
+            d.get("start_lat"), d.get("start_lng")
+        ) or _coord_label(d.get("start_lat"), d.get("start_lng"))
+    if not d.get("end_address"):
+        d["end_address"] = geocode.reverse(
+            d.get("end_lat"), d.get("end_lng")
+        ) or _coord_label(d.get("end_lat"), d.get("end_lng"))
 
     track = db.query(
         """select date, latitude, longitude, speed, power, battery_level, elevation, inside_temp, outside_temp
@@ -418,7 +464,7 @@ def get_drive(drive_id):
     energy = energy_for_drives([drive_id])
 
     return {
-        "drive": drive[0],
+        "drive": d,
         "energyKwh": energy.get(drive_id, 0.0),
         "track": track,
     }

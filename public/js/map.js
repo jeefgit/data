@@ -12,36 +12,16 @@
   var CHINA_CENTER = [34, 108];
 
   /**
-   * 底图源列表，按顺序自动降级：
-   *   Esri 深色 -> Esri 街道 -> 高德地图 -> Carto 深色
-   * 只要有一个源能出图就停止切换；全部失败时仍可显示轨迹与定位点。
+   * 底图源列表：仅使用无需 Key 的高德地图（国内网络可直连）。
+   * 加载失败时仍可显示轨迹与定位点。
    *
    * crs: 'wgs84'（默认，与 TeslaMate 数据一致）或 'gcj02'（高德/腾讯等国内图源，
    *      叠加前需把 WGS84 坐标纠偏成 GCJ-02，否则会有几百米偏移）。
-   * OpenStreetMap 瓦片在部分网络下被拦截，已替换为无需 Key 的高德地图。
    */
   var CRS_WGS84 = 'wgs84';
   var CRS_GCJ02 = 'gcj02';
 
   var TILE_PROVIDERS = [
-    {
-      name: 'Esri 深色',
-      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-      attribution:
-        '&copy; <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a>',
-      maxNativeZoom: 16,
-      dark: true,
-      crs: CRS_WGS84,
-    },
-    {
-      name: 'Esri 街道',
-      url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-      attribution:
-        '&copy; <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a>',
-      maxNativeZoom: 19,
-      dark: false,
-      crs: CRS_WGS84,
-    },
     {
       name: '高德地图',
       url: 'https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
@@ -53,16 +33,6 @@
       crs: CRS_GCJ02,
       // 高德瓦片不一定返回 CORS 头，关闭 crossOrigin 避免图片被判为加载失败
       crossOrigin: false,
-    },
-    {
-      name: 'Carto 深色',
-      url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
-      subdomains: 'abcd',
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> &copy; CARTO',
-      maxNativeZoom: 19,
-      dark: true,
-      crs: CRS_WGS84,
     },
   ];
 
