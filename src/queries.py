@@ -505,12 +505,20 @@ def get_drive(drive_id):
     if not d.get("end_address"):
         d["end_address"] = resolved[idx] or _coord_label(d.get("end_lat"), d.get("end_lng"))
 
+    max_track = 300
     track = db.query(
         """select date, latitude, longitude, speed, power, battery_level, elevation, inside_temp, outside_temp
-           from positions where drive_id = %s order by date asc""",
-        (drive_id,),
+           from (
+             select p.*, row_number() over (order by p.date) as rn,
+                    count(*) over () as total
+             from positions p where p.drive_id = %s
+           ) t
+           where total <= %s
+              or (rn - 1) %% greatest(1, ceil(total::numeric / %s)::int) = 0
+              or rn = total
+           order by date asc""",
+        (drive_id, max_track, max_track),
     )
-    track = _downsample_track(track, 600)
     energy = energy_for_drives([drive_id])
 
     return {
@@ -626,15 +634,25 @@ def get_live(car_id_input):
         "select state, start_date from states where car_id = %s order by start_date desc limit 1",
         (car_id,),
     )
+    max_recent = 1000
     recent = db.query(
-        """select date, latitude, longitude from positions
-           where car_id = %s and date >= (now() at time zone 'UTC') - interval '24 hours'
+        """select date, latitude, longitude
+           from (
+             select p.date, p.latitude, p.longitude,
+                    row_number() over (order by p.date) as rn,
+                    count(*) over () as total
+             from positions p
+             where p.car_id = %s and p.date >= (now() at time zone 'UTC') - interval '24 hours'
+           ) t
+           where total <= %s
+              or (rn - 1) %% greatest(1, ceil(total::numeric / %s)::int) = 0
+              or rn = total
            order by date asc""",
-        (car_id,),
+        (car_id, max_recent, max_recent),
     )
 
     return {
         "position": position[0] if position else None,
         "state": state[0] if state else None,
-        "recent": _downsample_track(recent, 1000),
+        "recent": recent,
     }
