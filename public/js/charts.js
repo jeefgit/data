@@ -426,10 +426,445 @@
     apply(chart, option);
   }
 
+  // --- 充电分析：快充 / 慢充电量占比 -------------------------------------
+  function renderChargeMix(el, fast, slow) {
+    var chart = C.initChart(el);
+    if (!chart) return;
+    var fastEnergy = numOrNull(fast ? fast.energy : null) || 0;
+    var slowEnergy = numOrNull(slow ? slow.energy : null) || 0;
+    if (fastEnergy <= 0 && slowEnergy <= 0) {
+      apply(chart, emptyOption('暂无充电数据 · 数据积累中'));
+      return;
+    }
+
+    var total = fastEnergy + slowEnergy;
+    var rows = [];
+    if (fastEnergy > 0) {
+      rows.push({ name: '快充', value: Math.round(fastEnergy * 100) / 100, itemStyle: { color: C.palette.green } });
+    }
+    if (slowEnergy > 0) {
+      rows.push({ name: '慢充', value: Math.round(slowEnergy * 100) / 100, itemStyle: { color: C.palette.electric } });
+    }
+
+    var option = {
+      textStyle: C.chartBase.textStyle,
+      animationDuration: 480,
+      tooltip: Object.assign({}, C.chartBase.tooltip, {
+        trigger: 'item',
+        axisPointer: undefined,
+        formatter: function (p) {
+          return p.marker + p.name + '<br/>' + C.fmt.kwh(p.value, 1) + ' · ' + p.percent + '%';
+        },
+      }),
+      legend: {
+        bottom: 0,
+        left: 'center',
+        itemWidth: 10,
+        itemHeight: 10,
+        textStyle: { color: '#8b95a5', fontSize: 11 },
+        inactiveColor: '#4b5563',
+      },
+      graphic: [
+        {
+          type: 'text',
+          left: 'center',
+          top: '34%',
+          silent: true,
+          style: {
+            text: C.fmt.kwh(total, 1),
+            fill: '#e6edf3',
+            fontSize: 18,
+            fontWeight: 700,
+            fontFamily: FONT,
+            textAlign: 'center',
+          },
+        },
+        {
+          type: 'text',
+          left: 'center',
+          top: '47%',
+          silent: true,
+          style: {
+            text: '充电电量',
+            fill: '#7d8797',
+            fontSize: 11,
+            fontFamily: FONT,
+            textAlign: 'center',
+          },
+        },
+      ],
+      series: [
+        {
+          name: '充电电量',
+          type: 'pie',
+          radius: ['52%', '72%'],
+          center: ['50%', '44%'],
+          avoidLabelOverlap: true,
+          label: { show: false },
+          labelLine: { show: false },
+          emphasis: { scale: true, scaleSize: 4 },
+          data: rows,
+        },
+      ],
+    };
+    apply(chart, option);
+  }
+
+  // --- 充电分析：每日充电电量 / 费用（双 Y 轴） ---------------------------
+  function renderChargeDaily(el, daily) {
+    var chart = C.initChart(el);
+    if (!chart) return;
+    var list = Array.isArray(daily) ? daily : [];
+    if (!list.length) {
+      apply(chart, emptyOption('暂无充电数据 · 数据积累中'));
+      return;
+    }
+
+    var cats = [];
+    var energy = [];
+    var cost = [];
+    var hasData = false;
+    list.forEach(function (d) {
+      var day = d && d.day ? String(d.day) : '';
+      cats.push(day.length >= 10 ? day.slice(5) : day);
+      var en = numOrNull(d ? d.energy : null) || 0;
+      var co = numOrNull(d ? d.cost : null) || 0;
+      if (en > 0 || co > 0) hasData = true;
+      energy.push(Math.round(en * 100) / 100);
+      cost.push(Math.round(co * 100) / 100);
+    });
+
+    if (!hasData) {
+      apply(chart, emptyOption('暂无充电数据 · 数据积累中'));
+      return;
+    }
+
+    var option = frame();
+    option.grid.top = 54;
+    option.xAxis = catAxis(cats, true);
+    option.yAxis = [
+      valAxis({
+        name: 'kWh',
+        nameTextStyle: { color: '#8b95a5', fontSize: 10 },
+        min: 0,
+      }),
+      valAxis({
+        name: '费用 ¥',
+        nameTextStyle: { color: '#8b95a5', fontSize: 10 },
+        min: 0,
+        splitLine: { show: false },
+      }),
+    ];
+    option.series = [
+      {
+        name: '充电电量 (kWh)',
+        type: 'bar',
+        yAxisIndex: 0,
+        barMaxWidth: 18,
+        itemStyle: { color: alpha(C.palette.green, 0.72), borderRadius: [4, 4, 0, 0] },
+        emphasis: { itemStyle: { color: C.palette.green } },
+        data: energy,
+      },
+      {
+        name: '费用 (¥)',
+        type: 'line',
+        yAxisIndex: 1,
+        smooth: true,
+        showSymbol: false,
+        symbol: 'circle',
+        symbolSize: 6,
+        connectNulls: true,
+        lineStyle: { width: 2, color: C.palette.amber },
+        itemStyle: { color: C.palette.amber },
+        emphasis: { focus: 'series' },
+        data: cost,
+      },
+    ];
+    apply(chart, option);
+  }
+
+  // --- 电池健康：满电续航趋势 ---------------------------------------------
+  function renderBatteryHealth(el, points) {
+    var chart = C.initChart(el);
+    if (!chart) return;
+    var list = Array.isArray(points) ? points : [];
+    if (!list.length) {
+      apply(chart, emptyOption('暂无电池数据 · 数据积累中'));
+      return;
+    }
+
+    var cats = [];
+    var ranges = [];
+    var temps = [];
+    var hasRange = false;
+    var hasTemp = false;
+
+    list.forEach(function (p) {
+      var day = p && p.day ? String(p.day) : '';
+      cats.push(day.length >= 10 ? day.slice(5) : day);
+      var range = numOrNull(p ? p.fullRange : null);
+      var temp = numOrNull(p ? p.outsideTemp : null);
+      if (range !== null) hasRange = true;
+      if (temp !== null) hasTemp = true;
+      ranges.push(range);
+      temps.push(temp);
+    });
+
+    if (!hasRange) {
+      apply(chart, emptyOption('暂无电池数据 · 数据积累中'));
+      return;
+    }
+
+    var option = frame();
+    option.grid.top = 54;
+    option.xAxis = catAxis(cats, false);
+    option.yAxis = [
+      valAxis({
+        name: '满电续航 km',
+        nameTextStyle: { color: '#8b95a5', fontSize: 10 },
+        scale: true,
+      }),
+      valAxis({
+        name: '温度 °C',
+        nameTextStyle: { color: '#8b95a5', fontSize: 10 },
+        scale: true,
+        splitLine: { show: false },
+      }),
+    ];
+
+    var series = [
+      {
+        name: '满电续航 (km)',
+        type: 'line',
+        yAxisIndex: 0,
+        smooth: true,
+        showSymbol: list.length <= 30,
+        symbol: 'circle',
+        symbolSize: 6,
+        connectNulls: true,
+        lineStyle: { width: 2, color: C.palette.electric },
+        itemStyle: { color: C.palette.electric },
+        areaStyle: areaStyle(C.palette.electric, 0.3, 0.02),
+        emphasis: { focus: 'series' },
+        data: ranges,
+      },
+    ];
+
+    if (hasTemp) {
+      series.push({
+        name: '车外温度 (°C)',
+        type: 'line',
+        yAxisIndex: 1,
+        smooth: true,
+        showSymbol: false,
+        symbol: 'circle',
+        symbolSize: 5,
+        connectNulls: true,
+        lineStyle: { width: 1.4, color: C.palette.amber, type: 'dashed' },
+        itemStyle: { color: C.palette.amber },
+        emphasis: { focus: 'series' },
+        data: temps,
+      });
+    }
+
+    option.series = series;
+    apply(chart, option);
+  }
+
+  // --- 静置掉电：每日掉电速度 + 温度 -------------------------------------
+  function renderVampireDrain(el, daily) {
+    var chart = C.initChart(el);
+    if (!chart) return;
+    var list = Array.isArray(daily) ? daily : [];
+    if (!list.length) {
+      apply(chart, emptyOption('暂无静置数据 · 数据积累中'));
+      return;
+    }
+
+    var cats = [];
+    var rates = [];
+    var temps = [];
+    var hasData = false;
+    var hasTemp = false;
+
+    list.forEach(function (d) {
+      var day = d && d.day ? String(d.day) : '';
+      cats.push(day.length >= 10 ? day.slice(5) : day);
+      var rate = numOrNull(d ? d.pctPerDay : null);
+      var segs = numOrNull(d ? d.segments : null) || 0;
+      var temp = numOrNull(d ? d.temp : null);
+      if ((rate !== null && rate > 0) || segs > 0) hasData = true;
+      if (temp !== null) hasTemp = true;
+      rates.push(rate === null ? 0 : Math.round(rate * 100) / 100);
+      temps.push(temp);
+    });
+
+    if (!hasData) {
+      apply(chart, emptyOption('暂无静置数据 · 数据积累中'));
+      return;
+    }
+
+    var option = frame();
+    option.grid.top = 54;
+    option.xAxis = catAxis(cats, true);
+    option.yAxis = [
+      valAxis({
+        name: '%/天',
+        nameTextStyle: { color: '#8b95a5', fontSize: 10 },
+        min: 0,
+      }),
+      valAxis({
+        name: '温度 °C',
+        nameTextStyle: { color: '#8b95a5', fontSize: 10 },
+        scale: true,
+        splitLine: { show: false },
+      }),
+    ];
+
+    var series = [
+      {
+        name: '日均掉电 (%/天)',
+        type: 'bar',
+        yAxisIndex: 0,
+        barMaxWidth: 18,
+        itemStyle: { color: alpha(C.palette.electric, 0.72), borderRadius: [4, 4, 0, 0] },
+        emphasis: { itemStyle: { color: C.palette.electric } },
+        data: rates,
+      },
+    ];
+
+    if (hasTemp) {
+      series.push({
+        name: '车外温度 (°C)',
+        type: 'line',
+        yAxisIndex: 1,
+        smooth: true,
+        showSymbol: false,
+        symbol: 'circle',
+        symbolSize: 5,
+        connectNulls: true,
+        lineStyle: { width: 1.4, color: C.palette.amber, type: 'dashed' },
+        itemStyle: { color: C.palette.amber },
+        emphasis: { focus: 'series' },
+        data: temps,
+      });
+    }
+
+    option.series = series;
+    apply(chart, option);
+  }
+
+  // --- 驾驶行为：速度区间分布 ---------------------------------------------
+  function renderSpeedDist(el, buckets) {
+    var chart = C.initChart(el);
+    if (!chart) return;
+    var list = Array.isArray(buckets) ? buckets : [];
+    var cats = [];
+    var counts = [];
+    var total = 0;
+    list.forEach(function (b) {
+      if (!b) return;
+      var label = b.label === null || b.label === undefined ? '' : String(b.label);
+      cats.push(label);
+      var count = numOrNull(b.count) || 0;
+      counts.push(count);
+      total += count;
+    });
+    if (!list.length || total <= 0) {
+      apply(chart, emptyOption('暂无驾驶数据 · 数据积累中'));
+      return;
+    }
+
+    var option = frame();
+    option.grid.top = 54;
+    option.xAxis = catAxis(cats, true);
+    option.yAxis = valAxis({
+      name: '采样点',
+      nameTextStyle: { color: '#8b95a5', fontSize: 10 },
+      min: 0,
+    });
+    option.series = [
+      {
+        name: '采样点',
+        type: 'bar',
+        barMaxWidth: 26,
+        itemStyle: { color: alpha(C.palette.electric, 0.72), borderRadius: [4, 4, 0, 0] },
+        emphasis: { itemStyle: { color: C.palette.electric } },
+        data: counts,
+      },
+    ];
+    apply(chart, option);
+  }
+
+  // --- 驾驶行为：每日急加速 / 急减速次数 ----------------------------------
+  function renderDrivingDaily(el, daily) {
+    var chart = C.initChart(el);
+    if (!chart) return;
+    var list = Array.isArray(daily) ? daily : [];
+    if (!list.length) {
+      apply(chart, emptyOption('暂无驾驶数据 · 数据积累中'));
+      return;
+    }
+
+    var cats = [];
+    var accel = [];
+    var brake = [];
+    var hasData = false;
+    list.forEach(function (d) {
+      var day = d && d.day ? String(d.day) : '';
+      cats.push(day.length >= 10 ? day.slice(5) : day);
+      var a = numOrNull(d ? d.accel : null) || 0;
+      var b = numOrNull(d ? d.brake : null) || 0;
+      var dist = numOrNull(d ? d.distance : null) || 0;
+      if (a > 0 || b > 0 || dist > 0) hasData = true;
+      accel.push(a);
+      brake.push(b);
+    });
+
+    if (!hasData) {
+      apply(chart, emptyOption('暂无驾驶数据 · 数据积累中'));
+      return;
+    }
+
+    var option = frame();
+    option.grid.top = 54;
+    option.xAxis = catAxis(cats, true);
+    option.yAxis = valAxis({
+      name: '次数',
+      nameTextStyle: { color: '#8b95a5', fontSize: 10 },
+      minInterval: 1,
+    });
+    option.series = [
+      {
+        name: '急加速',
+        type: 'bar',
+        barMaxWidth: 14,
+        itemStyle: { color: alpha(C.palette.amber, 0.78), borderRadius: [3, 3, 0, 0] },
+        emphasis: { itemStyle: { color: C.palette.amber } },
+        data: accel,
+      },
+      {
+        name: '急减速',
+        type: 'bar',
+        barMaxWidth: 14,
+        itemStyle: { color: alpha(C.palette.red, 0.78), borderRadius: [3, 3, 0, 0] },
+        emphasis: { itemStyle: { color: C.palette.red } },
+        data: brake,
+      },
+    ];
+    apply(chart, option);
+  }
+
   global.TeslaCharts = {
+    renderSpeedDist: renderSpeedDist,
+    renderDrivingDaily: renderDrivingDaily,
+    renderVampireDrain: renderVampireDrain,
     renderBattery: renderBattery,
     renderDaily: renderDaily,
     renderStates: renderStates,
     renderChargeCurve: renderChargeCurve,
+    renderChargeMix: renderChargeMix,
+    renderChargeDaily: renderChargeDaily,
+    renderBatteryHealth: renderBatteryHealth,
   };
 })(window);

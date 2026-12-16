@@ -227,6 +227,18 @@
           global.TeslaCharts.renderStates($('chart-states'), d.byState);
         }
       }),
+      load('/charging-analysis', { days: days }).then(function (d) {
+        if (d && token === refreshToken) renderChargingAnalysis(d);
+      }),
+      load('/battery-health', { days: days }).then(function (d) {
+        if (d && token === refreshToken) renderBatteryHealth(d);
+      }),
+      load('/vampire-drain', { days: days }).then(function (d) {
+        if (d && token === refreshToken) renderVampireDrain(d);
+      }),
+      load('/driving-behavior', { days: days }).then(function (d) {
+        if (d && token === refreshToken) renderDrivingBehavior(d);
+      }),
       resetDrives(),
       resetCharges(),
     ];
@@ -247,6 +259,106 @@
     if (!global.TeslaCharts) return;
     global.TeslaCharts.renderBattery($('chart-battery'), ts ? ts.battery : null);
     global.TeslaCharts.renderDaily($('chart-daily'), ts ? ts.daily : null);
+  }
+
+  // --- 渲染：充电深度分析 --------------------------------------------------
+  function renderChargingAnalysis(d) {
+    var data = d || {};
+    var fast = data.fast || {};
+    var slow = data.slow || {};
+    var fastEnergy = isNum(fast.energy) ? Number(fast.energy) : 0;
+    var slowEnergy = isNum(slow.energy) ? Number(slow.energy) : 0;
+    var mixEnergy = fastEnergy + slowEnergy;
+    var fastShare = mixEnergy > 0 ? (fastEnergy / mixEnergy) * 100 : null;
+
+    var stats = $('charging-analysis-stats');
+    if (stats) {
+      stats.innerHTML = [
+        kv('充电次数', n(data.total, 0) + ' 次'),
+        kv('充入电量', esc(C.fmt.kwh(data.energyAdded, 1))),
+        kv('电费', esc(C.fmt.cny(data.cost))),
+        kv('单位电价', isNum(data.unitPrice) ? esc(C.fmt.cny(data.unitPrice)) + '/kWh' : '--'),
+        kv('充电效率', isNum(data.efficiency) ? n(Number(data.efficiency) * 100, 1) + '%' : '--'),
+        kv('平均峰值功率', isNum(data.avgMaxPower) ? n(data.avgMaxPower, 1) + ' kW' : '--'),
+        kv('快充占比', fastShare === null ? '--' : n(fastShare, 0) + '%'),
+        kv('充电时长', esc(C.fmt.duration(data.minutes))),
+      ].join('');
+    }
+
+    if (global.TeslaCharts) {
+      global.TeslaCharts.renderChargeMix($('chart-charge-mix'), fast, slow);
+      global.TeslaCharts.renderChargeDaily($('chart-charge-daily'), data.daily);
+    }
+  }
+
+  // --- 渲染：电池健康 ------------------------------------------------------
+  function renderBatteryHealth(d) {
+    var data = d || {};
+    var s = data.summary || {};
+    var stats = $('battery-health-stats');
+    if (stats) {
+      var change = isNum(s.change) ? Number(s.change) : null;
+      var changeText =
+        change === null ? '--' : (change > 0 ? '+' : '') + n(change, 1) + ' km';
+      var pctText = isNum(s.changePct)
+        ? (Number(s.changePct) > 0 ? '+' : '') + n(s.changePct, 1) + '%'
+        : '--';
+      stats.innerHTML = [
+        kv('当前满电续航', isNum(s.current) ? esc(C.fmt.km(s.current, 1)) : '--'),
+        kv('期间变化', changeText),
+        kv('变化率', pctText),
+        kv('有效天数 / 样本', n(s.days, 0) + ' 天 / ' + n(s.samples, 0) + ' 条'),
+      ].join('');
+    }
+
+    if (global.TeslaCharts && typeof global.TeslaCharts.renderBatteryHealth === 'function') {
+      global.TeslaCharts.renderBatteryHealth($('chart-battery-health'), data.points);
+    }
+  }
+
+  // --- 渲染：静置掉电 ------------------------------------------------------
+  function renderVampireDrain(d) {
+    var data = d || {};
+    var s = data.summary || {};
+    var stats = $('vampire-drain-stats');
+    if (stats) {
+      stats.innerHTML = [
+        kv('日均掉电', isNum(s.avgPctPerDay) ? n(s.avgPctPerDay, 2) + '%/天' : '--'),
+        kv('期间总掉电', isNum(s.lostPct) ? n(s.lostPct, 1) + '%' : '--'),
+        kv('等效续航损失', isNum(s.lostKm) ? esc(C.fmt.km(s.lostKm, 1)) : '--'),
+        kv('静置时长 / 段数', n(s.parkedHours, 1) + ' h · ' + n(s.segments, 0) + ' 段'),
+      ].join('');
+    }
+
+    if (global.TeslaCharts && typeof global.TeslaCharts.renderVampireDrain === 'function') {
+      global.TeslaCharts.renderVampireDrain($('chart-vampire-drain'), d ? d.daily : null);
+    }
+  }
+
+  // --- 渲染：驾驶行为 ------------------------------------------------------
+  function renderDrivingBehavior(d) {
+    var data = d || {};
+    var s = data.summary || {};
+    var stats = $('driving-behavior-stats');
+    if (stats) {
+      stats.innerHTML = [
+        kv('急加速次数', n(s.accelEvents, 0) + ' 次'),
+        kv('急减速次数', n(s.brakeEvents, 0) + ' 次'),
+        kv('每百公里事件', isNum(s.eventsPer100km) ? n(s.eventsPer100km, 1) + ' 次/100km' : '--'),
+        kv('动能回收', isNum(s.regenKwh) ? esc(C.fmt.kwh(s.regenKwh, 2)) : '--'),
+        kv('回收占比', isNum(s.regenShare) ? n(Number(s.regenShare) * 100, 1) + '%' : '--'),
+        kv('平均速度', isNum(s.avgSpeed) ? n(s.avgSpeed, 1) + ' km/h' : '--'),
+        kv('最高速度', isNum(s.maxSpeed) ? n(s.maxSpeed, 0) + ' km/h' : '--'),
+        kv('分析时段（5s）', n(s.samples, 0) + ' 个'),
+      ].join('');
+    }
+
+    if (global.TeslaCharts && typeof global.TeslaCharts.renderSpeedDist === 'function') {
+      global.TeslaCharts.renderSpeedDist($('chart-speed-dist'), data.speedBuckets);
+    }
+    if (global.TeslaCharts && typeof global.TeslaCharts.renderDrivingDaily === 'function') {
+      global.TeslaCharts.renderDrivingDaily($('chart-driving-daily'), data.daily);
+    }
   }
 
   // --- 渲染：KPI / 状态 / 概览 ---------------------------------------------

@@ -8,17 +8,28 @@ echo   TeslaMate 数据大盘 - 一键启动
 echo ============================================================
 echo.
 
-set "PYTHON=py -3"
-where py >nul 2>nul
-if errorlevel 1 (
-  where python >nul 2>nul
-  if errorlevel 1 (
-    echo [错误] 未检测到 Python,请先安装 Python 3.9+
-    echo        下载地址: https://www.python.org/downloads/
+set "PYTHON="
+if exist ".venv\Scripts\python.exe" (
+  set "PYTHON=.venv\Scripts\python.exe"
+) else (
+  where py >nul 2>nul
+  if not errorlevel 1 (
+    py -3 -c "import sys" >nul 2>nul
+    if not errorlevel 1 set "PYTHON=py -3"
+  )
+  if not defined PYTHON (
+    where python >nul 2>nul
+    if not errorlevel 1 (
+      python -c "import sys" >nul 2>nul
+      if not errorlevel 1 set "PYTHON=python"
+    )
+  )
+  if not defined PYTHON (
+    echo [ERROR] Python 3 could not be found. Install Python 3.9 or later.
+    echo         Download: https://www.python.org/downloads/
     pause
     exit /b 1
   )
-  set "PYTHON=python"
 )
 
 set "PYTHON_VERSION="
@@ -58,13 +69,17 @@ if not exist ".env" (
   exit /b 1
 )
 
-set "APP_PORT=3000"
-set "APP_HOST=0.0.0.0"
 for /f "delims=" %%p in ('.venv\Scripts\python.exe -c "from src import config; print(config.app.port)"') do set "APP_PORT=%%p"
 for /f "delims=" %%h in ('.venv\Scripts\python.exe -c "from src import config; print(config.app.host)"') do set "APP_HOST=%%h"
 
 ".venv\Scripts\python.exe" -c "import socket, sys; s = socket.socket(); s.bind((sys.argv[1], int(sys.argv[2]))); s.close()" %APP_HOST% %APP_PORT% >nul 2>nul
 if errorlevel 1 (
+  ".venv\Scripts\python.exe" -c "import sys, urllib.request; body=urllib.request.urlopen('http://127.0.0.1:%s/' % sys.argv[1], timeout=3).read(); sys.exit(0 if b'Tesla' in body and b'/js/app.js' in body else 1)" %APP_PORT% >nul 2>nul
+  if not errorlevel 1 (
+    echo [INFO] Dashboard is already running. Opening it in your browser.
+    start "" "http://localhost:%APP_PORT%"
+    exit /b 0
+  )
   echo.
   echo [错误] 端口 %APP_PORT% 无法监听:可能被其他程序占用,或访问权限不足。
   echo        查看占用进程:

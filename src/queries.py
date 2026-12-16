@@ -6,7 +6,7 @@
 - 时间比较统一使用 (now() at time zone 'UTC')，不受数据库会话时区影响。
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from . import config, db, geocode, util
 
@@ -617,6 +617,641 @@ def get_charge(charge_id):
     )
 
     return {"process": process[0], "curve": curve}
+
+
+# --- charging analysis ----------------------------------------------------
+
+_CHARGING_ANALYSIS_SESSIONS = """cs as (
+       select c.charging_process_id,
+              bool_or(coalesce(c.fast_charger_present, false)) as fast,
+              max(c.charger_power) as max_power
+       from charges c
+       join charging_processes cp on cp.id = c.charging_process_id
+       where cp.car_id = %s and cp.start_date >= (now() at time zone 'UTC') - make_interval(days => %s)
+       group by c.charging_process_id
+     ), s as (
+       select cp.id, cp.start_date, cp.duration_min,
+              coalesce(cp.charge_energy_added, 0) as added,
+              coalesce(cp.charge_energy_used, 0) as used,
+              coalesce(cp.cost, 0) as cost,
+              coalesce(nullif(g.name, ''), nullif(a.display_name, ''), '未知位置') as location,
+              coalesce(cs.fast, false) as fast,
+              cs.max_power as max_power
+       from charging_processes cp
+       left join addresses a on a.id = cp.address_id
+       left join geofences g on g.id = cp.geofence_id
+       left join cs on cs.charging_process_id = cp.id
+       where cp.car_id = %s and cp.start_date >= (now() at time zone 'UTC') - make_interval(days => %s)
+     )"""
+
+
+def _empty_charging_analysis(days):
+    zero = {"count": 0, "energy": 0.0, "cost": 0.0, "minutes": 0}
+    return {
+        "days": days,
+        "total": 0,
+        "energyAdded": 0.0,
+        "energyUsed": 0.0,
+        "cost": 0.0,
+        "minutes": 0,
+        "efficiency": None,
+        "unitPrice": None,
+        "avgMaxPower": None,
+        "maxPower": 0.0,
+        "fast": dict(zero),
+        "slow": dict(zero),
+        "byLocation": [],
+        "daily": [],
+    }
+
+
+def get_charging_analysis(car_id_input, days_input):
+    car_id = resolve_car_id(car_id_input)
+    days = norm_days(days_input, 3650)
+    if car_id is None:
+        return _empty_charging_analysis(days)
+
+    base_params = (car_id, days, car_id, days)
+    totals = db.query(
+        "with " + _CHARGING_ANALYSIS_SESSIONS + """
+        select count(*)::int as total,
+               coalesce(sum(added), 0) as energy_added,
+               coalesce(sum(used), 0) as energy_used,
+               coalesce(sum(cost), 0) as cost,
+               coalesce(sum(coalesce(duration_min, 0)), 0)::int as minutes,
+               avg(max_power) as avg_max_power,
+               coalesce(max(max_power), 0) as max_power,
+               (count(*) filter (where fast))::int as fast_count,
+               coalesce(sum(case when fast then added else 0 end), 0) as fast_energy,
+               coalesce(sum(case when fast then cost else 0 end), 0) as fast_cost,
+               coalesce(sum(case when fast then coalesce(duration_min, 0) else 0 end), 0)::int as fast_minutes,
+               (count(*) filter (where not fast))::int as slow_count,
+               coalesce(sum(case when not fast then added else 0 end), 0) as slow_energy,
+               coalesce(sum(case when not fast then cost else 0 end), 0) as slow_cost,
+               coalesce(sum(case when not fast then coalesce(duration_min, 0) else 0 end), 0)::int as slow_minutes
+        from s""",
+        base_params,
+    )
+    by_location = db.query(
+        "with " + _CHARGING_ANALYSIS_SESSIONS + """
+        select location, count(*)::int as count,
+               coalesce(sum(added), 0) as energy,
+               coalesce(sum(cost), 0) as cost,
+               (count(*) filter (where fast))::int as fast_count
+        from s
+        group by location
+        order by energy desc, count desc, location asc""",
+        base_params,
+    )
+    daily = db.query(
+        """with axis as (
+             select generate_series(
+               ((now() at time zone %s)::date - (%s::int - 1))::timestamp,
+               (now() at time zone %s)::date::timestamp,
+               interval '1 day')::date as day
+           ), """
+        + _CHARGING_ANALYSIS_SESSIONS
+        + """, d as (
+             select (start_date at time zone 'UTC' at time zone %s)::date as day,
+                    count(*)::int as count,
+                    coalesce(sum(added), 0) as energy,
+                    coalesce(sum(cost), 0) as cost
+             from s
+             group by 1
+           )
+           select a.day,
+                  coalesce(d.count, 0) as count,
+                  coalesce(d.energy, 0) as energy,
+                  coalesce(d.cost, 0) as cost
+           from axis a
+           left join d on d.day = a.day
+           order by a.day""",
+        (TZ, days, TZ, car_id, days, car_id, days, TZ),
+    )
+
+    t = totals[0] if totals else {}
+    energy_added = _num(t.get("energy_added"), 0.0)
+    energy_used = _num(t.get("energy_used"), 0.0)
+    cost = _num(t.get("cost"), 0.0)
+    avg_max_power = _num(t.get("avg_max_power"), None)
+
+    return {
+        "days": days,
+        "total": t.get("total") or 0,
+        "energyAdded": round(energy_added, 2),
+        "energyUsed": round(energy_used, 2),
+        "cost": round(cost, 2),
+        "minutes": t.get("minutes") or 0,
+        "efficiency": round(energy_added / energy_used, 4) if energy_used > 0 else None,
+        "unitPrice": round(cost / energy_added, 4) if energy_added > 0 else None,
+        "avgMaxPower": round(avg_max_power, 1) if avg_max_power is not None else None,
+        "maxPower": round(_num(t.get("max_power"), 0.0), 1),
+        "fast": {
+            "count": t.get("fast_count") or 0,
+            "energy": round(_num(t.get("fast_energy"), 0.0), 2),
+            "cost": round(_num(t.get("fast_cost"), 0.0), 2),
+            "minutes": t.get("fast_minutes") or 0,
+        },
+        "slow": {
+            "count": t.get("slow_count") or 0,
+            "energy": round(_num(t.get("slow_energy"), 0.0), 2),
+            "cost": round(_num(t.get("slow_cost"), 0.0), 2),
+            "minutes": t.get("slow_minutes") or 0,
+        },
+        "byLocation": [
+            {
+                "location": row["location"],
+                "count": row["count"],
+                "energy": round(_num(row["energy"], 0.0), 2),
+                "cost": round(_num(row["cost"], 0.0), 2),
+                "fastCount": row["fast_count"],
+            }
+            for row in by_location
+        ],
+        "daily": [
+            {
+                "day": row["day"],
+                "count": row["count"],
+                "energy": round(_num(row["energy"], 0.0), 2),
+                "cost": round(_num(row["cost"], 0.0), 2),
+            }
+            for row in daily
+        ],
+    }
+
+
+# --- battery health -------------------------------------------------------
+
+
+def _battery_health_summary(points, efficiency):
+    """由按天点集计算汇总；无点时数值返回 null，避免 NaN。"""
+    if not points:
+        return {
+            "samples": 0,
+            "days": 0,
+            "current": None,
+            "first": None,
+            "change": None,
+            "changePct": None,
+            "min": None,
+            "max": None,
+            "estimatedCapacityKwh": None,
+        }
+
+    ranges = [p["fullRange"] for p in points if p.get("fullRange") is not None]
+    samples = sum(int(p.get("samples") or 0) for p in points)
+    first = points[0].get("fullRange")
+    current = points[-1].get("fullRange")
+    change = (current - first) if (current is not None and first is not None) else None
+    change_pct = (change / first * 100.0) if (change is not None and first) else None
+    capacity = (
+        round(current * efficiency / 1000.0, 2)
+        if (current is not None and efficiency is not None and efficiency > 0)
+        else None
+    )
+
+    return {
+        "samples": samples,
+        "days": len(points),
+        "current": round(current, 1) if current is not None else None,
+        "first": round(first, 1) if first is not None else None,
+        "change": round(change, 1) if change is not None else None,
+        "changePct": round(change_pct, 2) if change_pct is not None else None,
+        "min": round(min(ranges), 1) if ranges else None,
+        "max": round(max(ranges), 1) if ranges else None,
+        "estimatedCapacityKwh": capacity,
+    }
+
+
+def get_battery_health(car_id_input, days_input):
+    """按天估算满电续航（额定续航 ÷ 电量），低 SOC 样本噪声大已过滤。"""
+    car_id = resolve_car_id(car_id_input)
+    days = norm_days(days_input, 3650)
+    if car_id is None:
+        return {"days": days, "points": [], "summary": _battery_health_summary([], None)}
+
+    rows = db.query(
+        """select (date at time zone 'UTC' at time zone %s)::date as day,
+                  percentile_cont(0.5) within group (
+                    order by rated_battery_range_km / (battery_level / 100.0)
+                  ) as full_range,
+                  percentile_cont(0.5) within group (order by battery_level) as level,
+                  percentile_cont(0.5) within group (order by rated_battery_range_km) as rated_range,
+                  percentile_cont(0.5) within group (order by outside_temp) as outside_temp,
+                  max(odometer) as odometer,
+                  count(*)::int as samples
+           from positions
+           where car_id = %s
+             and date >= (now() at time zone 'UTC') - make_interval(days => %s)
+             and battery_level >= 30
+             and rated_battery_range_km > 0
+           group by 1
+           order by 1""",
+        (TZ, car_id, days),
+    )
+
+    car = db.query("select efficiency from cars where id = %s", (car_id,))
+    efficiency = _num(car[0].get("efficiency"), None) if car else None
+
+    points = []
+    for row in rows:
+        full_range = _num(row["full_range"], None)
+        if full_range is None:
+            continue
+        level = _num(row["level"], None)
+        points.append(
+            {
+                "day": row["day"],
+                "fullRange": round(full_range, 1),
+                "level": round(level) if level is not None else None,
+                "ratedRange": round(_num(row["rated_range"], 0.0), 1),
+                "outsideTemp": (
+                    round(_num(row["outside_temp"], 0.0), 1)
+                    if row["outside_temp"] is not None
+                    else None
+                ),
+                "odometer": round(_num(row["odometer"], 0.0), 1)
+                if row["odometer"] is not None
+                else None,
+                "samples": row["samples"] or 0,
+            }
+        )
+
+    return {
+        "days": days,
+        "points": points,
+        "summary": _battery_health_summary(points, efficiency),
+    }
+
+
+# --- vampire drain --------------------------------------------------------
+
+
+_VAMPIRE_DRAIN_SQL = """with p as (
+       select date, battery_level, odometer, rated_battery_range_km, outside_temp, drive_id,
+              lead(date) over (order by date) as next_date,
+              lead(battery_level) over (order by date) as next_battery,
+              lead(odometer) over (order by date) as next_odometer,
+              lead(rated_battery_range_km) over (order by date) as next_range,
+              lead(outside_temp) over (order by date) as next_temp,
+              lead(drive_id) over (order by date) as next_drive
+       from positions
+       where car_id = %s
+         and date >= (now() at time zone 'UTC') - make_interval(days => %s)
+     )
+     select date, next_date, battery_level, next_battery,
+            rated_battery_range_km, next_range, outside_temp, next_temp,
+            (date at time zone 'UTC' at time zone %s)::date as day
+     from p
+     where drive_id is null
+       and next_drive is null
+       and next_date is not null
+       and battery_level is not null
+       and next_battery is not null
+       and battery_level >= 10
+       and next_date > date + interval '20 minutes'
+       and next_date <= date + interval '48 hours'
+       and (battery_level - next_battery) >= 0
+       and (battery_level - next_battery) <= 20
+       and (odometer is null or next_odometer is null or odometer = next_odometer)
+       and not exists (
+         select 1 from charging_processes cp
+         where cp.car_id = %s
+           and cp.start_date < next_date
+           and coalesce(cp.end_date, now() at time zone 'UTC') > date
+       )
+     order by date asc"""
+
+
+def _empty_vampire_drain(days):
+    return {
+        "days": days,
+        "summary": {
+            "segments": 0,
+            "parkedHours": 0,
+            "lostPct": 0,
+            "avgPctPerDay": 0,
+            "lostKm": 0,
+            "avgTemp": None,
+            "maxSegment": None,
+        },
+        "daily": [],
+        "segments": [],
+    }
+
+
+def get_vampire_drain(car_id_input, days_input):
+    """静置（未充电）时段电量下降速度；窗口多取 1 天避免起点段被截断。"""
+    car_id = resolve_car_id(car_id_input)
+    days = norm_days(days_input, 3650)
+    if car_id is None:
+        return _empty_vampire_drain(days)
+
+    rows = db.query(_VAMPIRE_DRAIN_SQL, (car_id, days + 1, TZ, car_id))
+
+    window_start = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
+    segments = []
+    for row in rows:
+        cur_date = row.get("date")
+        next_date = row.get("next_date")
+        if cur_date is None or next_date is None:
+            continue
+        if cur_date < window_start:
+            continue
+        cur_level = _num(row.get("battery_level"), None)
+        next_level = _num(row.get("next_battery"), None)
+        if cur_level is None or next_level is None:
+            continue
+        hours = (next_date - cur_date).total_seconds() / 3600.0
+        if hours <= 0:
+            continue
+        loss_pct = cur_level - next_level
+        pct_per_day = loss_pct / hours * 24.0
+        cur_range = _num(row.get("rated_battery_range_km"), None)
+        next_range = _num(row.get("next_range"), None)
+        range_lost = abs(cur_range - next_range) if (cur_range is not None and next_range is not None) else 0.0
+        temps = [
+            t
+            for t in (
+                _num(row.get("outside_temp"), None),
+                _num(row.get("next_temp"), None),
+            )
+            if t is not None
+        ]
+        temp = sum(temps) / len(temps) if temps else None
+        segments.append(
+            {
+                "start": cur_date,
+                "end": next_date,
+                "hours": round(hours, 2),
+                "lossPct": round(loss_pct, 2),
+                "pctPerDay": round(pct_per_day, 2),
+                "rangeLost": round(range_lost, 2),
+                "temp": round(temp, 1) if temp is not None else None,
+                "_day": row.get("day"),
+                "_hours": hours,
+                "_loss": loss_pct,
+                "_rangeLost": range_lost,
+                "_temp": temp,
+            }
+        )
+
+    if not segments:
+        return _empty_vampire_drain(days)
+
+    total_hours = sum(s["_hours"] for s in segments)
+    total_loss = sum(s["_loss"] for s in segments)
+    total_km = sum(s["_rangeLost"] for s in segments)
+    temp_weight = sum(s["_temp"] * s["_hours"] for s in segments if s["_temp"] is not None)
+    temp_hours = sum(s["_hours"] for s in segments if s["_temp"] is not None)
+    avg_temp = temp_weight / temp_hours if temp_hours > 0 else None
+    avg_rate = total_loss / total_hours * 24.0 if total_hours > 0 else None
+
+    by_day = {}
+    for seg in segments:
+        day = seg["_day"]
+        acc = by_day.get(day)
+        if not acc:
+            acc = {"segments": 0, "hours": 0.0, "loss": 0.0, "temp_w": 0.0, "temp_h": 0.0}
+            by_day[day] = acc
+        acc["segments"] += 1
+        acc["hours"] += seg["_hours"]
+        acc["loss"] += seg["_loss"]
+        if seg["_temp"] is not None:
+            acc["temp_w"] += seg["_temp"] * seg["_hours"]
+            acc["temp_h"] += seg["_hours"]
+
+    daily = []
+    for day in sorted(by_day.keys()):
+        acc = by_day[day]
+        day_hours = acc["hours"]
+        daily.append(
+            {
+                "day": day,
+                "segments": acc["segments"],
+                "hours": round(day_hours, 1),
+                "lossPct": round(acc["loss"], 1),
+                "pctPerDay": round(acc["loss"] / day_hours * 24.0, 2) if day_hours > 0 else 0,
+                "temp": round(acc["temp_w"] / acc["temp_h"], 1) if acc["temp_h"] > 0 else None,
+            }
+        )
+
+    segments.sort(key=lambda s: s["start"], reverse=True)
+    max_seg = max(segments, key=lambda s: s["pctPerDay"])
+
+    def public(seg):
+        return {
+            "start": seg["start"],
+            "end": seg["end"],
+            "hours": seg["hours"],
+            "lossPct": seg["lossPct"],
+            "pctPerDay": seg["pctPerDay"],
+            "rangeLost": seg["rangeLost"],
+            "temp": seg["temp"],
+        }
+
+    return {
+        "days": days,
+        "summary": {
+            "segments": len(segments),
+            "parkedHours": round(total_hours, 1),
+            "lostPct": round(total_loss, 1),
+            "avgPctPerDay": round(avg_rate, 2) if avg_rate is not None else 0,
+            "lostKm": round(total_km, 1),
+            "avgTemp": round(avg_temp, 1) if avg_temp is not None else None,
+            "maxSegment": public(max_seg),
+        },
+        "daily": daily,
+        "segments": [public(seg) for seg in segments[:100]],
+    }
+
+
+# --- driving behavior -----------------------------------------------------
+
+
+_DRIVING_PAIRS_CTE = """b as (
+       select drive_id,
+              to_timestamp(floor(extract(epoch from date) / 5) * 5) as bucket,
+              avg(power) as power,
+              avg(speed) as speed,
+              (min(date) at time zone 'UTC' at time zone %s)::date as day
+       from positions
+       where car_id = %s
+         and drive_id is not null
+         and date >= (now() at time zone 'UTC') - make_interval(days => %s)
+       group by 1, 2
+     ), f as (
+       select b.*,
+              case when power >= 100 then 1 else 0 end as accel_flag,
+              case when power <= -40 then 1 else 0 end as brake_flag
+       from b
+     ), w as (
+       select f.*,
+              sum(1 - accel_flag) over (partition by drive_id order by bucket) as accel_group,
+              sum(1 - brake_flag) over (partition by drive_id order by bucket) as brake_group
+       from f
+     )"""
+
+_DRIVING_BUCKETS = [
+    ("0-20", "< 20"),
+    ("20-40", ">= 20 and speed < 40"),
+    ("40-60", ">= 40 and speed < 60"),
+    ("60-80", ">= 60 and speed < 80"),
+    ("80-100", ">= 80 and speed < 100"),
+    ("100-120", ">= 100 and speed < 120"),
+    ("120+", ">= 120"),
+]
+
+
+def _empty_driving_behavior(days):
+    return {
+        "days": days,
+        "summary": {
+            "drives": 0,
+            "distance": 0.0,
+            "minutes": 0,
+            "avgSpeed": None,
+            "maxSpeed": 0,
+            "accelEvents": 0,
+            "brakeEvents": 0,
+            "eventsPer100km": None,
+            "regenKwh": 0.0,
+            "regenShare": None,
+            "driveKwh": 0.0,
+            "samples": 0,
+        },
+        "speedBuckets": [{"label": label, "count": 0} for label, _ in _DRIVING_BUCKETS],
+        "daily": [],
+    }
+
+
+def get_driving_behavior(car_id_input, days_input):
+    """驾驶行为：按 5 秒桶聚合 positions，用功率阈值识别大功率加速/回收减速，并统计速度分布与回收电量。"""
+    car_id = resolve_car_id(car_id_input)
+    days = norm_days(days_input, 3650)
+    if car_id is None:
+        return _empty_driving_behavior(days)
+
+    drives_row = db.query(
+        """select count(*)::int as drives, coalesce(sum(distance), 0) as distance,
+                  coalesce(sum(duration_min), 0)::int as minutes,
+                  coalesce(max(speed_max), 0) as max_speed
+           from drives
+           where car_id = %s and start_date >= (now() at time zone 'UTC') - make_interval(days => %s)""",
+        (car_id, days),
+    )
+    totals_row = db.query(
+        "with " + _DRIVING_PAIRS_CTE + """
+        select count(*)::int as samples,
+               (count(distinct (drive_id, accel_group)) filter (
+                 where accel_flag = 1
+               ))::int as accel,
+               (count(distinct (drive_id, brake_group)) filter (
+                 where brake_flag = 1
+               ))::int as brake,
+               coalesce(sum(greatest(-coalesce(power, 0), 0) * 5 / 3600.0), 0) as regen_kwh,
+               coalesce(sum(greatest(coalesce(power, 0), 0) * 5 / 3600.0), 0) as drive_kwh
+        from w""",
+        (TZ, car_id, days),
+    )
+    bucket_selects = []
+    for _, cond in _DRIVING_BUCKETS:
+        if cond.startswith("<"):
+            bucket_selects.append("(count(*) filter (where speed < 20))::int as b_%d" % len(bucket_selects))
+        else:
+            bucket_selects.append(
+                "(count(*) filter (where speed %s))::int as b_%d" % (cond, len(bucket_selects))
+            )
+    buckets_row = db.query(
+        "with " + _DRIVING_PAIRS_CTE + "\n        select " + ", ".join(bucket_selects) + " from w",
+        (TZ, car_id, days),
+    )
+    daily_rows = db.query(
+        "with axis as ("
+        " select generate_series("
+        "   ((now() at time zone %s)::date - (%s::int - 1))::timestamp,"
+        "   (now() at time zone %s)::date::timestamp,"
+        "   interval '1 day')::date as day"
+        " ), "
+        + _DRIVING_PAIRS_CTE
+        + """, d as (
+              select (start_date at time zone 'UTC' at time zone %s)::date as day,
+                     coalesce(sum(distance), 0) as distance
+              from drives
+              where car_id = %s
+                and start_date >= (now() at time zone 'UTC') - make_interval(days => %s)
+              group by 1
+            ), ev as (
+              select day,
+                     (count(distinct (drive_id, accel_group)) filter (
+                       where accel_flag = 1
+                     ))::int as accel,
+                     (count(distinct (drive_id, brake_group)) filter (
+                       where brake_flag = 1
+                     ))::int as brake
+              from w
+              group by day
+            )
+            select a.day,
+                   coalesce(d.distance, 0) as distance,
+                   coalesce(ev.accel, 0) as accel,
+                   coalesce(ev.brake, 0) as brake
+            from axis a
+            left join d on d.day = a.day
+            left join ev on ev.day = a.day
+            order by a.day""",
+        (TZ, days, TZ, TZ, car_id, days, TZ, car_id, days),
+    )
+
+    dr = drives_row[0] if drives_row else {}
+    tr = totals_row[0] if totals_row else {}
+    br = buckets_row[0] if buckets_row else {}
+    distance = _num(dr.get("distance"), 0.0)
+    minutes = dr.get("minutes") or 0
+    max_speed = _num(dr.get("max_speed"), 0.0)
+    accel = tr.get("accel") or 0
+    brake = tr.get("brake") or 0
+    samples = tr.get("samples") or 0
+    regen = _num(tr.get("regen_kwh"), 0.0)
+    drive_kwh = _num(tr.get("drive_kwh"), 0.0)
+    regen_total = regen + drive_kwh
+    avg_speed = distance / (minutes / 60.0) if minutes > 0 else None
+    events_per_100 = (accel + brake) / distance * 100.0 if distance > 0 else None
+    regen_share = regen / regen_total if regen_total > 0 else None
+
+    speed_buckets = [
+        {"label": label, "count": br.get("b_%d" % idx) or 0}
+        for idx, (label, _) in enumerate(_DRIVING_BUCKETS)
+    ]
+    daily = [
+        {
+            "day": row["day"],
+            "distance": round(_num(row["distance"], 0.0), 1),
+            "accel": row["accel"] or 0,
+            "brake": row["brake"] or 0,
+        }
+        for row in daily_rows
+    ]
+
+    return {
+        "days": days,
+        "summary": {
+            "drives": dr.get("drives") or 0,
+            "distance": round(distance, 1),
+            "minutes": minutes,
+            "avgSpeed": round(avg_speed, 1) if avg_speed is not None else None,
+            "maxSpeed": round(max_speed, 1),
+            "accelEvents": accel,
+            "brakeEvents": brake,
+            "eventsPer100km": round(events_per_100, 1) if events_per_100 is not None else None,
+            "regenKwh": round(regen, 2),
+            "regenShare": round(regen_share, 4) if regen_share is not None else None,
+            "driveKwh": round(drive_kwh, 2),
+            "samples": samples,
+        },
+        "speedBuckets": speed_buckets,
+        "daily": daily,
+    }
 
 
 # --- live -----------------------------------------------------------------

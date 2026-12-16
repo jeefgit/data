@@ -143,6 +143,48 @@
           <button id="charge-more" class="btn ghost more" type="button" hidden>加载更多</button>
         </div>
       </section>
+
+      <section class="card span-12" id="card-charging-analysis">
+        <div class="card-head">
+          <h2>充电分析</h2>
+          <span class="card-sub">快充 / 慢充 · 电费 · 效率</span>
+        </div>
+        <div id="charging-analysis-stats" class="kv-grid four"></div>
+        <div class="chart-duo">
+          <div class="chart" id="chart-charge-mix"></div>
+          <div class="chart" id="chart-charge-daily"></div>
+        </div>
+      </section>
+
+      <section class="card span-6" id="card-battery-health">
+        <div class="card-head">
+          <h2>电池健康 · 满电续航</h2>
+          <span class="card-sub">额定续航 ÷ 电量 · 按天中位数</span>
+        </div>
+        <div id="battery-health-stats" class="kv-grid four"></div>
+        <div class="chart" id="chart-battery-health"></div>
+      </section>
+
+      <section class="card span-6" id="card-vampire-drain">
+        <div class="card-head">
+          <h2>静置掉电</h2>
+          <span class="card-sub">停车未充电 · 电量下降</span>
+        </div>
+        <div id="vampire-drain-stats" class="kv-grid four"></div>
+        <div class="chart" id="chart-vampire-drain"></div>
+      </section>
+
+      <section class="card span-12" id="card-driving-behavior">
+        <div class="card-head">
+          <h2>驾驶行为</h2>
+          <span class="card-sub">5 秒功率桶 · ≥100kW 加速 / ≤-40kW 回收</span>
+        </div>
+        <div id="driving-behavior-stats" class="kv-grid four"></div>
+        <div class="chart-duo">
+          <div class="chart" id="chart-speed-dist"></div>
+          <div class="chart" id="chart-driving-daily"></div>
+        </div>
+      </section>
     </main>
   </div>
 

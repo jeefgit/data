@@ -4,6 +4,7 @@
 
 - 深色 Tesla 风格界面，桌面/移动端自适应
 - 车辆状态、电量与续航、每日里程与能耗、状态时长、行程、充电、地图轨迹
+- 深度分析：充电分析（快充/慢充、电价、效率）、电池健康（满电续航趋势）、静置掉电、驾驶行为（速度分布、急加减速、动能回收）
 - 空数据优雅降级：新部署时提示"数据积累中"，并内置演示模式
 - 前端零构建，静态资源本地化，不依赖 CDN
 - 运行环境：Python 3.9+（标准库 `http.server` + `psycopg2`，无 Web 框架）
@@ -160,6 +161,10 @@ Windows 下把 `.venv/bin/python` 换成 `.venv\Scripts\python`。`health_check.
 | `GET /api/drives/:id` | `id` | 单次行程详情 + 轨迹点 |
 | `GET /api/charges` | `car`、`days`、`limit`、`offset` | 充电记录列表 |
 | `GET /api/charges/:id` | `id` | 单次充电详情 + 充电曲线 |
+| `GET /api/charging-analysis` | `car`、`days` | 充电深度分析（快充/慢充、电费、效率、地点与每日汇总） |
+| `GET /api/battery-health` | `car`、`days` | 电池健康：按天满电续航估算（额定续航 ÷ 电量中位数） |
+| `GET /api/vampire-drain` | `car`、`days` | 静置掉电：停车未充电时的电量下降速度、等效续航损失与每日汇总 |
+| `GET /api/driving-behavior` | `car`、`days` | 驾驶行为：速度分布、急加速/急减速事件、动能回收与每日汇总 |
 | `GET /api/live` | `car` | 最新位置、当前状态、近 24 小时轨迹 |
 
 所有接口都支持追加 `demo=1` 使用演示数据。错误统一返回 `{ "error": "..." }`，HTTP 500；非 `GET` 请求返回 405。完整字段定义见 `docs/开发计划.md` 第 5 节「后端 API 契约」。

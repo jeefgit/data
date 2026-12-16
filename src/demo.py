@@ -260,6 +260,383 @@ def build_charges(days: int, daily, limit: int, offset: int):
     }
 
 
+def build_charging_analysis(days, items):
+    """聚合演示充电会话，daily 补齐时间轴；数值与 /api/charges 使用同一批会话。"""
+    rows = list(items or [])
+    axis_days = min(max(int(days or 30), 1), 180)
+
+    total = len(rows)
+    energy_added = 0.0
+    energy_used = 0.0
+    cost = 0.0
+    minutes = 0
+    max_power = 0.0
+    power_sum = 0.0
+    power_count = 0
+
+    fast = {"count": 0, "energy": 0.0, "cost": 0.0, "minutes": 0}
+    slow = {"count": 0, "energy": 0.0, "cost": 0.0, "minutes": 0}
+    locations = {}
+    daily_map = {}
+
+    for item in rows:
+        if not item:
+            continue
+        added = float(item.get("energyAdded") or 0)
+        used = float(item.get("energyUsed") or 0)
+        item_cost = float(item.get("cost") or 0)
+        item_minutes = int(round(float(item.get("durationMin") or 0)))
+
+        energy_added += added
+        energy_used += used
+        cost += item_cost
+        minutes += item_minutes
+
+        mp = item.get("maxPower")
+        if mp is not None:
+            mpf = float(mp)
+            power_sum += mpf
+            power_count += 1
+            if mpf > max_power:
+                max_power = mpf
+
+        bucket = fast if item.get("fast") else slow
+        bucket["count"] += 1
+        bucket["energy"] += added
+        bucket["cost"] += item_cost
+        bucket["minutes"] += item_minutes
+
+        loc_name = item.get("location") or "未知位置"
+        loc = locations.get(loc_name)
+        if not loc:
+            loc = {"location": loc_name, "count": 0, "energy": 0.0, "cost": 0.0, "fastCount": 0}
+            locations[loc_name] = loc
+        loc["count"] += 1
+        loc["energy"] += added
+        loc["cost"] += item_cost
+        if item.get("fast"):
+            loc["fastCount"] += 1
+
+        start = item.get("startDate")
+        if start is not None:
+            day = local_date_str(to_ms(start))
+            drow = daily_map.get(day)
+            if not drow:
+                drow = {"count": 0, "energy": 0.0, "cost": 0.0}
+                daily_map[day] = drow
+            drow["count"] += 1
+            drow["energy"] += added
+            drow["cost"] += item_cost
+
+    daily = []
+    for i in range(axis_days - 1, -1, -1):
+        day = local_date_str(local_midnight(i))
+        drow = daily_map.get(day) or {}
+        daily.append(
+            {
+                "day": day,
+                "count": drow.get("count", 0),
+                "energy": round(drow.get("energy", 0.0), 2),
+                "cost": round(drow.get("cost", 0.0), 2),
+            }
+        )
+
+    by_location = sorted(
+        locations.values(), key=lambda row: (-row["energy"], -row["count"], row["location"])
+    )
+
+    return {
+        "days": int(days),
+        "total": total,
+        "energyAdded": round(energy_added, 2),
+        "energyUsed": round(energy_used, 2),
+        "cost": round(cost, 2),
+        "minutes": minutes,
+        "efficiency": round(energy_added / energy_used, 4) if energy_used > 0 else None,
+        "unitPrice": round(cost / energy_added, 4) if energy_added > 0 else None,
+        "avgMaxPower": round(power_sum / power_count, 1) if power_count > 0 else None,
+        "maxPower": round(max_power, 1),
+        "fast": {
+            "count": fast["count"],
+            "energy": round(fast["energy"], 2),
+            "cost": round(fast["cost"], 2),
+            "minutes": fast["minutes"],
+        },
+        "slow": {
+            "count": slow["count"],
+            "energy": round(slow["energy"], 2),
+            "cost": round(slow["cost"], 2),
+            "minutes": slow["minutes"],
+        },
+        "byLocation": [
+            {
+                "location": row["location"],
+                "count": row["count"],
+                "energy": round(row["energy"], 2),
+                "cost": round(row["cost"], 2),
+                "fastCount": row["fastCount"],
+            }
+            for row in by_location
+        ],
+        "daily": daily,
+    }
+
+
+def build_battery_health(days: int, daily=None):
+    """满电续航演示点：180 天内缓慢下降约 4.5 km，带轻微波动，同一天结果稳定。"""
+    day_count = min(max(int(days or 30), 1), 180)
+    efficiency = 145.0  # Wh/km，用于估算可用电池容量
+    points = []
+
+    for i in range(day_count - 1, -1, -1):
+        day_start = local_midnight(i)
+        day = local_date_str(day_start)
+        rand = seeded(int(day.replace("-", "")) * 7 + 13)
+        # 以 180 天为固定标尺，保证不同 days 参数下同一天的数值一致
+        age = 180 - i
+        full_range = 406.2 - age * 0.025 + (rand() - 0.5) * 0.9
+        level = 52 + rand() * 44
+        points.append(
+            {
+                "day": day,
+                "fullRange": round(full_range, 1),
+                "level": round(level),
+                "ratedRange": round(full_range * level / 100.0, 1),
+                "outsideTemp": round(11 + rand() * 15, 1),
+                "odometer": round(58140.0 - i * 37 + (rand() - 0.5) * 20, 1),
+                "samples": 60 + int(rand() * 180),
+            }
+        )
+
+    ranges = [p["fullRange"] for p in points]
+    first = ranges[0] if ranges else None
+    current = ranges[-1] if ranges else None
+    change = round(current - first, 1) if ranges else None
+    change_pct = round(change / first * 100.0, 2) if (ranges and first) else None
+
+    return {
+        "days": day_count,
+        "points": points,
+        "summary": {
+            "samples": sum(p["samples"] for p in points),
+            "days": len(points),
+            "current": current,
+            "first": first,
+            "change": change,
+            "changePct": change_pct,
+            "min": round(min(ranges), 1) if ranges else None,
+            "max": round(max(ranges), 1) if ranges else None,
+            "estimatedCapacityKwh": round(current * efficiency / 1000.0, 2)
+            if current is not None
+            else None,
+        },
+    }
+
+
+def build_vampire_drain(days: int):
+    """夜间静置掉电演示：每天 1~2 段，单日掉电 0.3~1.5%，按日期固定种子可复现。"""
+    day_count = min(max(int(days or 30), 1), 180)
+    rows = build_daily(day_count)
+    segments = []
+    daily = []
+
+    for row in rows:
+        day = row["day"]
+        rand = seeded(int(day.replace("-", "")) * 11 + 5)
+        temp = row["outside_temp"]
+        day_loss = round(0.3 + rand() * 1.2, 2)
+        two = rand() < 0.45
+        day_start = row["start"]
+        if two:
+            # 两段：深夜 + 凌晨
+            specs = [
+                (21.5 + rand() * 1.0, 2.0 + rand() * 2.5, 0.45),
+                (2.5 + rand() * 1.0, 3.0 + rand() * 2.5, 0.55),
+            ]
+        else:
+            specs = [(21.5 + rand() * 1.5, 5.0 + rand() * 4.0, 1.0)]
+
+        day_hours = 0.0
+        day_loss_sum = 0.0
+        for offset_h, hours, share in specs:
+            # day_loss 是“全天掉电百分比”，按静置时长折算，避免短时段被放大成 %/天
+            loss = round(day_loss * share * (hours / 24.0), 2)
+            if loss <= 0:
+                continue
+            start = day_start + timedelta(hours=offset_h)
+            end = start + timedelta(hours=hours)
+            seg = {
+                "start": start,
+                "end": end,
+                "hours": round(hours, 2),
+                "lossPct": loss,
+                "pctPerDay": round(loss / hours * 24.0, 2),
+                "rangeLost": round(loss * 4.1, 2),
+                "temp": temp,
+            }
+            segments.append(seg)
+            day_hours += hours
+            day_loss_sum += loss
+
+        if day_hours > 0:
+            daily.append(
+                {
+                    "day": day,
+                    "segments": len(specs),
+                    "hours": round(day_hours, 1),
+                    "lossPct": round(day_loss_sum, 1),
+                    "pctPerDay": round(day_loss_sum / day_hours * 24.0, 2),
+                    "temp": temp,
+                }
+            )
+
+    segments.sort(key=lambda s: s["start"], reverse=True)
+    if not segments:
+        return {
+            "days": day_count,
+            "summary": {
+                "segments": 0,
+                "parkedHours": 0,
+                "lostPct": 0,
+                "avgPctPerDay": 0,
+                "lostKm": 0,
+                "avgTemp": None,
+                "maxSegment": None,
+            },
+            "daily": [],
+            "segments": [],
+        }
+
+    total_hours = sum(s["hours"] for s in segments)
+    total_loss = sum(s["lossPct"] for s in segments)
+    total_km = sum(s["rangeLost"] for s in segments)
+    avg_temp = sum(s["temp"] * s["hours"] for s in segments) / total_hours if total_hours > 0 else None
+    max_seg = max(segments, key=lambda s: s["pctPerDay"])
+
+    def public(seg):
+        return {
+            "start": seg["start"],
+            "end": seg["end"],
+            "hours": seg["hours"],
+            "lossPct": seg["lossPct"],
+            "pctPerDay": seg["pctPerDay"],
+            "rangeLost": seg["rangeLost"],
+            "temp": seg["temp"],
+        }
+
+    return {
+        "days": day_count,
+        "summary": {
+            "segments": len(segments),
+            "parkedHours": round(total_hours, 1),
+            "lostPct": round(total_loss, 1),
+            "avgPctPerDay": round(total_loss / total_hours * 24.0, 2) if total_hours > 0 else 0,
+            "lostKm": round(total_km, 1),
+            "avgTemp": round(avg_temp, 1) if avg_temp is not None else None,
+            "maxSegment": public(max_seg),
+        },
+        "daily": daily,
+        "segments": [public(seg) for seg in segments[:100]],
+    }
+
+
+def build_driving_behavior(days, daily, drives_items):
+    """驾驶行为演示：按每日里程生成速度分布/急加减速/回收，按日期固定种子可复现。"""
+    rows = list(daily or [])
+    items = list(drives_items or [])
+    bucket_labels = ["0-20", "20-40", "40-60", "60-80", "80-100", "100-120", "120+"]
+    base_weights = [0.08, 0.27, 0.32, 0.21, 0.08, 0.03, 0.01]
+    bucket_counts = [0] * len(bucket_labels)
+
+    total_distance = 0.0
+    total_minutes = 0
+    total_regen = 0.0
+    total_drive = 0.0
+    total_accel = 0
+    total_brake = 0
+    out_daily = []
+
+    for row in rows:
+        if not row:
+            continue
+        day = row["day"]
+        rand = seeded(int(str(day).replace("-", "")) * 17 + 3)
+        distance = float(row.get("distance") or 0)
+        total_distance += distance
+        total_minutes += int(round(float(row.get("minutes") or 0)))
+
+        if distance > 0:
+            accel = int(rand() * 7)
+            brake = int(rand() * 7)
+            samples = max(10, round(distance * 9 + rand() * 12))
+            weights = [max(0.005, w * (0.8 + rand() * 0.4)) for w in base_weights]
+            weight_sum = sum(weights)
+            allocated = 0
+            for i, w in enumerate(weights):
+                count = int(round(samples * w / weight_sum))
+                bucket_counts[i] += count
+                allocated += count
+            bucket_counts[3] += samples - allocated  # 余数归入 60-80 保持总数一致
+            if bucket_counts[3] < 0:
+                bucket_counts[0] -= bucket_counts[3]
+                bucket_counts[3] = 0
+
+            share = 0.15 + rand() * 0.07
+            total_energy = distance * (0.13 + rand() * 0.04)
+            total_regen += total_energy * share
+            total_drive += total_energy * (1.0 - share)
+            total_accel += accel
+            total_brake += brake
+        else:
+            accel = 0
+            brake = 0
+
+        out_daily.append(
+            {
+                "day": day,
+                "distance": round(distance, 1),
+                "accel": accel,
+                "brake": brake,
+            }
+        )
+
+    summary_distance = total_distance
+    summary_minutes = total_minutes
+    if items:
+        drive_count = len(items)
+        max_speed = max((float(it.get("speedMax") or 0) for it in items), default=0.0)
+    else:
+        drive_count = sum(int(r.get("drives") or 0) for r in rows if r)
+        max_speed = max((float(r.get("max_speed") or 0) for r in rows if r), default=0.0)
+
+    avg_speed = summary_distance / (summary_minutes / 60.0) if summary_minutes > 0 else None
+    events_per_100 = (total_accel + total_brake) / summary_distance * 100.0 if summary_distance > 0 else None
+    regen_total = total_regen + total_drive
+    samples = sum(bucket_counts)
+
+    return {
+        "days": int(days),
+        "summary": {
+            "drives": drive_count,
+            "distance": round(summary_distance, 1),
+            "minutes": summary_minutes,
+            "avgSpeed": round(avg_speed, 1) if avg_speed is not None else None,
+            "maxSpeed": round(max_speed, 1),
+            "accelEvents": total_accel,
+            "brakeEvents": total_brake,
+            "eventsPer100km": round(events_per_100, 1) if events_per_100 is not None else None,
+            "regenKwh": round(total_regen, 2),
+            "regenShare": round(total_regen / regen_total, 4) if regen_total > 0 else None,
+            "driveKwh": round(total_drive, 2),
+            "samples": samples,
+        },
+        "speedBuckets": [
+            {"label": label, "count": count} for label, count in zip(bucket_labels, bucket_counts)
+        ],
+        "daily": out_daily,
+    }
+
+
 def build_states(days: int):
     rand = seeded(31337)
     per_day = [

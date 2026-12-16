@@ -249,6 +249,37 @@ def _demo_charges(days_input, limit_input, offset_input):
     }
 
 
+def _demo_charging_analysis(days_input):
+    days = _norm_days(days_input)
+    items = _demo_window(_demo_canonical_charges(), days)
+    result = demo.build_charging_analysis(days, items)
+    result["demo"] = True
+    return result
+
+
+def _demo_battery_health(days_input):
+    days = _norm_days(days_input)
+    result = demo.build_battery_health(days)
+    result["demo"] = True
+    return result
+
+
+def _demo_vampire_drain(days_input):
+    days = _norm_days(days_input)
+    result = demo.build_vampire_drain(days)
+    result["demo"] = True
+    return result
+
+
+def _demo_driving_behavior(days_input):
+    days = _norm_days(days_input)
+    daily = _demo_daily(days)
+    drives_items = _demo_window(_demo_canonical_drives(), days)
+    result = demo.build_driving_behavior(days, daily, drives_items)
+    result["demo"] = True
+    return result
+
+
 def _demo_drive_detail(record_id):
     row = None
     for item in _demo_canonical_drives():
@@ -404,6 +435,14 @@ def handle_api(segments, query):
             return _demo_drive_detail(record_id) if record_id else _demo_drives(days, limit, offset)
         if route == "charges":
             return _demo_charge_detail(record_id) if record_id else _demo_charges(days, limit, offset)
+        if route == "charging-analysis":
+            return _demo_charging_analysis(days)
+        if route == "battery-health":
+            return _demo_battery_health(days)
+        if route == "vampire-drain":
+            return _demo_vampire_drain(days)
+        if route == "driving-behavior":
+            return _demo_driving_behavior(days)
         if route == "live":
             return _demo_live()
         raise ValueError("未知接口: " + route)
@@ -420,6 +459,14 @@ def handle_api(segments, query):
         return queries.get_drive(record_id) if record_id else queries.get_drives(car, days, limit, offset)
     if route == "charges":
         return queries.get_charge(record_id) if record_id else queries.get_charges(car, days, limit, offset)
+    if route == "charging-analysis":
+        return queries.get_charging_analysis(car, days)
+    if route == "battery-health":
+        return queries.get_battery_health(car, days)
+    if route == "vampire-drain":
+        return queries.get_vampire_drain(car, days)
+    if route == "driving-behavior":
+        return queries.get_driving_behavior(car, days)
     if route == "live":
         return queries.get_live(car)
     raise ValueError("未知接口: " + route)
