@@ -555,21 +555,6 @@
   function selectDrive(id) {
     if (global.TeslaDetails && typeof global.TeslaDetails.openDrive === 'function') {
       global.TeslaDetails.openDrive(id);
-      ensureMapVisible();
-    }
-  }
-
-  // 打开行程详情时，如果地图不在视野内就滚过去，方便同时看轨迹
-  function ensureMapVisible() {
-    var card = document.getElementById('card-map');
-    if (!card || typeof card.getBoundingClientRect !== 'function') return;
-    var rect = card.getBoundingClientRect();
-    if (rect.top < 80 || rect.bottom > global.innerHeight) {
-      try {
-        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      } catch (e) {
-        card.scrollIntoView();
-      }
     }
   }
 

@@ -43,6 +43,10 @@
   var initialized = false;
   var initialPos = null;
 
+  // 行程详情抽屉里的独立小地图
+  var detailMap = null;
+  var detailLayer = null;
+
   // --- 小工具 -------------------------------------------------------------
   function caption(text) {
     var el = document.getElementById('map-caption');
@@ -360,8 +364,8 @@
   }
 
   // --- 方向箭头 -----------------------------------------------------------
-  function addDirectionArrows(pts) {
-    if (!pts || pts.length < 3) return;
+  function addDirectionArrows(layer, pts) {
+    if (!layer || !pts || pts.length < 3) return;
     var L = global.L;
     [0.25, 0.5, 0.75].forEach(function (f) {
       var idx = Math.floor((pts.length - 1) * f);
@@ -378,91 +382,82 @@
         iconSize: [14, 14],
         iconAnchor: [7, 7],
       });
-      L.marker(a, { icon: icon, interactive: false, keyboard: false }).addTo(trackLayer);
+      L.marker(a, { icon: icon, interactive: false, keyboard: false }).addTo(layer);
     });
   }
 
-  // --- 轨迹 ---------------------------------------------------------------
-  function showTrack(track, opts) {
-    opts = opts || {};
-    if (!init()) return false;
-
-    lastRender = { kind: 'track', track: track, opts: opts };
-
-    if (trackLayer) trackLayer.clearLayers();
-    clearLive();
-
+  // --- 轨迹绘制（通用：主地图 / 详情抽屉地图）-----------------------------
+  function drawTrack(mapObj, layer, track, projectFn) {
+    if (!mapObj || !layer) return null;
+    var L = global.L;
     var pts = [];
     var raw = [];
     (track || []).forEach(function (p) {
-      var ll = project(latlng(p));
+      var ll = projectFn(latlng(p));
       if (ll) {
         pts.push(ll);
         raw.push(p);
       }
     });
+    if (!pts.length) return { pts: pts, raw: raw };
 
-    if (!pts.length) {
-      caption('暂无轨迹点，无法绘制行程轨迹');
-      return false;
-    }
-
-    // 底层柔光，让单点/短轨迹也可见
-    global.L.polyline(pts, {
+    // 底层描边：提高轨迹与底图的对比度
+    L.polyline(pts, {
       color: '#ffffff',
-      weight: 7,
-      opacity: 0.1,
+      weight: 10,
+      opacity: 0.35,
+      lineCap: 'round',
       lineJoin: 'round',
       interactive: false,
-    }).addTo(trackLayer);
+    }).addTo(layer);
 
     // 按速度分段着色
     var i;
     for (i = 1; i < pts.length; i++) {
       var sp = (pointSpeed(raw[i - 1]) + pointSpeed(raw[i])) / 2;
-      global.L.polyline([pts[i - 1], pts[i]], {
+      L.polyline([pts[i - 1], pts[i]], {
         color: speedColor(sp),
-        weight: 4,
-        opacity: 0.92,
+        weight: 6,
+        opacity: 1,
         lineCap: 'round',
         lineJoin: 'round',
         interactive: false,
-      }).addTo(trackLayer);
+      }).addTo(layer);
     }
 
     // 起点 / 终点
-    var start = global.L.circleMarker(pts[0], {
+    var start = L.circleMarker(pts[0], {
       radius: 7,
       color: '#0b0d10',
       weight: 2,
       fillColor: '#34d399',
       fillOpacity: 1,
-    }).addTo(trackLayer);
+    }).addTo(layer);
     start.bindTooltip('起点 · ' + fmtTime(raw[0].date), { className: 'map-tip', direction: 'top' });
 
     var last = pts.length - 1;
-    var end = global.L.circleMarker(pts[last], {
+    var end = L.circleMarker(pts[last], {
       radius: 7,
       color: '#0b0d10',
       weight: 2,
       fillColor: '#e82127',
       fillOpacity: 1,
-    }).addTo(trackLayer);
+    }).addTo(layer);
     end.bindTooltip('终点 · ' + fmtTime(raw[last].date), { className: 'map-tip', direction: 'top' });
 
-    addDirectionArrows(pts);
+    addDirectionArrows(layer, pts);
 
     // 每个点绑定 tooltip（点数过多时抽样，避免卡顿）
     var step = Math.max(1, Math.ceil(pts.length / 400));
     for (i = 0; i < pts.length; i += step) {
       var p = raw[i];
-      var hotspot = global.L.circleMarker(pts[i], {
+      var hotspot = L.circleMarker(pts[i], {
         radius: 6,
         stroke: false,
         fillColor: '#ffffff',
         fillOpacity: 0.001,
         opacity: 0,
-      }).addTo(trackLayer);
+      }).addTo(layer);
       hotspot.bindTooltip(
         fmtTime(p.date) +
           '<br>速度 ' +
@@ -474,13 +469,118 @@
       );
     }
 
+    return { pts: pts, raw: raw };
+  }
+
+  function fitTrack(mapObj, pts, opts) {
+    if (!mapObj || !pts || !pts.length) return;
     if (pts.length === 1) {
-      map.setView(pts[0], 15);
-    } else if (opts.fit !== false) {
-      map.fitBounds(global.L.latLngBounds(pts), { padding: [28, 28], maxZoom: 16 });
+      mapObj.setView(pts[0], 15);
+    } else if (!opts || opts.fit !== false) {
+      mapObj.fitBounds(global.L.latLngBounds(pts), { padding: [28, 28], maxZoom: 16 });
+    }
+  }
+
+  // --- 轨迹（主地图）------------------------------------------------------
+  function showTrack(track, opts) {
+    opts = opts || {};
+    if (!init()) return false;
+
+    lastRender = { kind: 'track', track: track, opts: opts };
+
+    if (trackLayer) trackLayer.clearLayers();
+    clearLive();
+
+    var res = drawTrack(map, trackLayer, track, project);
+    if (!res || !res.pts.length) {
+      caption('暂无轨迹点，无法绘制行程轨迹');
+      return false;
     }
 
-    caption('行程轨迹 · ' + pts.length + ' 个点 · 颜色越红速度越高');
+    fitTrack(map, res.pts, opts);
+    caption('行程轨迹 · ' + res.pts.length + ' 个点 · 颜色越红速度越高');
+    return true;
+  }
+
+  // --- 轨迹（行程详情抽屉内嵌地图）---------------------------------------
+  function ensureDetailMap(el, startPoint) {
+    if (!el || !hasLeaflet()) return null;
+    if (detailMap && detailMap.getContainer() === el) return detailMap;
+    if (detailMap) {
+      try {
+        detailMap.remove();
+      } catch (e) {
+        /* ignore */
+      }
+      detailMap = null;
+      detailLayer = null;
+    }
+    var p = TILE_PROVIDERS[0];
+    var options = {
+      maxZoom: 19,
+      maxNativeZoom: p.maxNativeZoom || 19,
+      attribution: p.attribution,
+      crossOrigin: p.crossOrigin !== false,
+    };
+    if (p.subdomains) options.subdomains = p.subdomains;
+
+    try {
+      if (p.dark) el.classList.remove('map-light-tiles');
+      else el.classList.add('map-light-tiles');
+      detailMap = global.L.map(el, {
+        center: startPoint || CHINA_CENTER,
+        zoom: 13,
+        zoomControl: true,
+        attributionControl: true,
+        preferCanvas: false,
+      });
+      global.L.tileLayer(p.url, options).addTo(detailMap);
+      detailLayer = global.L.layerGroup().addTo(detailMap);
+    } catch (e) {
+      detailMap = null;
+      detailLayer = null;
+      return null;
+    }
+    return detailMap;
+  }
+
+  function showTrackIn(container, track, opts) {
+    opts = opts || {};
+    var el = typeof container === 'string' ? document.getElementById(container) : container;
+    if (!el || !hasLeaflet()) return false;
+
+    var projectGcj = function (ll) {
+      if (!ll) return null;
+      return wgs84ToGcj02(ll[0], ll[1]);
+    };
+
+    var pts = [];
+    (track || []).forEach(function (p) {
+      var ll = projectGcj(latlng(p));
+      if (ll) pts.push(ll);
+    });
+    if (!pts.length) return false;
+
+    var m = ensureDetailMap(el, pts[0]);
+    if (!m) return false;
+    if (detailLayer) detailLayer.clearLayers();
+
+    var res = drawTrack(m, detailLayer, track, projectGcj);
+    if (!res || !res.pts.length) return false;
+    fitTrack(m, res.pts, opts);
+
+    // 抽屉有滑入动画，延迟刷新尺寸并重新适配轨迹，避免线条错位或跑出视野
+    var refresh = function () {
+      if (!detailMap) return;
+      try {
+        detailMap.invalidateSize();
+        fitTrack(detailMap, res.pts, opts);
+      } catch (e) {
+        /* ignore */
+      }
+    };
+    setTimeout(refresh, 60);
+    setTimeout(refresh, 340);
     return true;
   }
 
@@ -492,12 +592,20 @@
         /* ignore */
       }
     }
+    if (detailMap) {
+      try {
+        detailMap.invalidateSize();
+      } catch (e) {
+        /* ignore */
+      }
+    }
   }
 
   global.TeslaMap = {
     init: init,
     showLive: showLive,
     showTrack: showTrack,
+    showTrackIn: showTrackIn,
     clear: clear,
     resize: resize,
   };

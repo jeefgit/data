@@ -26,8 +26,9 @@
   filter: none;
 }
 
-/* 亮色底图（Esri 街道 / 高德）用反相滤镜转成深色，贴合大盘主题 */
-#map.map-light-tiles .leaflet-tile-pane {
+/* 亮色底图（高德）用反相滤镜转成深色，贴合大盘主题并突出轨迹 */
+#map.map-light-tiles .leaflet-tile-pane,
+.detail-map.map-light-tiles .leaflet-tile-pane {
   filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.92) saturate(0.72);
 }
 
@@ -329,6 +330,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* --- 行程轨迹地图 ------------------------------------------------------- */
+.detail-map {
+  width: 100%;
+  height: 240px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: #0d1014;
+  overflow: hidden;
+}
+
+.detail-map .leaflet-container {
+  background: #0d1014;
+}
+
 /* --- 图表 --------------------------------------------------------------- */
 .detail-chart {
   width: 100%;
@@ -427,6 +442,10 @@
   }
 
   .detail-chart {
+    height: 210px;
+  }
+
+  .detail-map {
     height: 210px;
   }
 

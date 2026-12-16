@@ -499,6 +499,11 @@
       '</div>' +
       '</div>' +
       '<div class="detail-section">' +
+      '<div class="detail-section-title">行程轨迹</div>' +
+      '<div class="detail-map" id="detail-track-map" style="height:240px"></div>' +
+      '<div class="detail-empty" id="detail-track-map-empty" style="display:none">暂无轨迹数据 · 数据积累中</div>' +
+      '</div>' +
+      '<div class="detail-section">' +
       '<div class="detail-section-title">速度 / 电量曲线</div>' +
       '<div class="detail-chart" id="detail-track-chart"></div>' +
       '<div class="detail-empty" id="detail-track-empty" style="display:none">暂无轨迹数据 · 数据积累中</div>' +
@@ -507,15 +512,20 @@
     drawerBody.innerHTML = html;
     drawDriveChart(track);
 
-    var trackShown = false;
-    if (global.TeslaMap && typeof global.TeslaMap.showTrack === 'function') {
+    var mapShown = false;
+    if (global.TeslaMap && typeof global.TeslaMap.showTrackIn === 'function') {
       try {
-        trackShown = global.TeslaMap.showTrack(track, { fit: true }) !== false;
+        mapShown = global.TeslaMap.showTrackIn('detail-track-map', track, { fit: true }) !== false;
       } catch (e) {
-        trackShown = false;
+        mapShown = false;
       }
     }
-    setMapCaption(trackShown ? '正在显示行程 #' + id + ' 的轨迹' : '行程 #' + id + ' 暂无轨迹数据');
+    if (!mapShown) {
+      var mapEl = document.getElementById('detail-track-map');
+      var mapEmpty = document.getElementById('detail-track-map-empty');
+      if (mapEl) mapEl.style.display = 'none';
+      if (mapEmpty) mapEmpty.style.display = '';
+    }
   }
 
   function openDrive(id) {
@@ -627,13 +637,7 @@
     hideDrawer();
     hideModal();
     disposeChart('detail-track-chart');
-    if (global.TeslaMap && typeof global.TeslaMap.clear === 'function') {
-      try {
-        global.TeslaMap.clear();
-      } catch (e) {
-        /* ignore */
-      }
-    }
+    disposeChart('detail-charge-chart');
   }
 
   function isOpen() {
