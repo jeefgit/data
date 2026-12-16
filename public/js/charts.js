@@ -138,7 +138,7 @@
       valAxis({
         name: '续航 km',
         nameTextStyle: { color: '#8b95a5', fontSize: 10 },
-        scale: true,
+        min: 0,
         splitLine: { show: false },
         axisLabel: { color: '#7d8797', fontSize: 11 },
       }),
