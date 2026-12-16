@@ -448,7 +448,7 @@
     addDirectionArrows(layer, pts);
 
     // 每个点绑定 tooltip（点数过多时抽样，避免卡顿）
-    var step = Math.max(1, Math.ceil(pts.length / 400));
+    var step = Math.max(1, Math.ceil(pts.length / 150));
     for (i = 0; i < pts.length; i += step) {
       var p = raw[i];
       var hotspot = L.circleMarker(pts[i], {

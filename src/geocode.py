@@ -58,7 +58,7 @@ def wgs84_to_gcj02(lat, lng):
     return lat + d_lat, lng + d_lng
 
 
-def _http_json(url, timeout=3.0):
+def _http_json(url, timeout=2.0):
     req = urllib.request.Request(
         url,
         headers={

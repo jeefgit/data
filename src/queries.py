@@ -492,21 +492,25 @@ def get_drive(drive_id):
         raise ValueError("行程不存在")
 
     d = dict(drive[0])
+    need_names = []
     if not d.get("start_address"):
-        d["start_address"] = geocode.reverse(
-            d.get("start_lat"), d.get("start_lng")
-        ) or _coord_label(d.get("start_lat"), d.get("start_lng"))
+        need_names.append((d.get("start_lat"), d.get("start_lng")))
     if not d.get("end_address"):
-        d["end_address"] = geocode.reverse(
-            d.get("end_lat"), d.get("end_lng")
-        ) or _coord_label(d.get("end_lat"), d.get("end_lng"))
+        need_names.append((d.get("end_lat"), d.get("end_lng")))
+    resolved = geocode.reverse_many(need_names) if need_names else []
+    idx = 0
+    if not d.get("start_address"):
+        d["start_address"] = resolved[idx] or _coord_label(d.get("start_lat"), d.get("start_lng"))
+        idx += 1
+    if not d.get("end_address"):
+        d["end_address"] = resolved[idx] or _coord_label(d.get("end_lat"), d.get("end_lng"))
 
     track = db.query(
         """select date, latitude, longitude, speed, power, battery_level, elevation, inside_temp, outside_temp
            from positions where drive_id = %s order by date asc""",
         (drive_id,),
     )
-    track = _downsample_track(track, 2000)
+    track = _downsample_track(track, 600)
     energy = energy_for_drives([drive_id])
 
     return {

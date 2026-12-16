@@ -259,6 +259,7 @@
 
     chart.setOption(
       {
+        animation: false,
         textStyle: (TC.chartBase && TC.chartBase.textStyle) || { color: '#c9d1d9' },
         grid: { left: 8, right: 14, top: 38, bottom: 6, containLabel: true },
         tooltip: Object.assign(tooltipBase(), { trigger: 'axis' }),
@@ -369,6 +370,7 @@
 
     chart.setOption(
       {
+        animation: false,
         textStyle: (TC.chartBase && TC.chartBase.textStyle) || { color: '#c9d1d9' },
         grid: { left: 8, right: 14, top: 38, bottom: 6, containLabel: true },
         tooltip: Object.assign(tooltipBase(), { trigger: 'axis' }),
