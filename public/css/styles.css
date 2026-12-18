@@ -350,6 +350,57 @@ button {
   gap: 16px;
 }
 
+/* ---------- Tabs ---------- */
+.tab-nav {
+  position: relative;
+  z-index: 30;
+  margin: 0 0 16px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(16, 19, 24, 0.92);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(12px);
+}
+
+.tab-list {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.tab-button {
+  min-height: 40px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.tab-button:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.tab-button.active {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 5px 16px rgba(232, 33, 39, 0.28);
+}
+
+.tab-button:focus-visible {
+  outline: 2px solid rgba(53, 196, 255, 0.9);
+  outline-offset: 2px;
+}
+
+.tab-panel[hidden] {
+  display: none !important;
+}
+
 .span-4 {
   grid-column: span 4;
 }
@@ -822,6 +873,7 @@ button {
   }
 
   #header {
+    position: static;
     align-items: stretch;
     gap: 12px;
     padding: 12px;
@@ -830,6 +882,29 @@ button {
   .controls {
     width: 100%;
     gap: 8px;
+  }
+
+  .tab-nav {
+    position: sticky;
+    top: 8px;
+    margin-bottom: 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tab-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tab-list {
+    display: flex;
+    min-width: max-content;
+  }
+
+  .tab-button {
+    min-width: 72px;
+    min-height: 44px;
+    padding: 0 16px;
   }
 
   .car-field {
@@ -881,6 +956,11 @@ button {
   .brand-text h1 {
     font-size: 13.5px;
     letter-spacing: 0.03em;
+  }
+
+  .tab-button {
+    min-width: 68px;
+    padding: 0 13px;
   }
 
   .demo-badge {

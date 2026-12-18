@@ -43,57 +43,70 @@
 
     <section id="kpi-row" class="kpi-row" aria-label="核心指标"></section>
 
-    <main class="grid">
-      <section class="card span-8" id="card-battery">
+    <nav class="tab-nav" aria-label="数据分类">
+      <div class="tab-list" role="tablist">
+        <button type="button" class="tab-button active" id="tab-overview" role="tab" aria-selected="true" aria-controls="panel-overview" data-tab="overview">概览</button>
+        <button type="button" class="tab-button" id="tab-drives" role="tab" aria-selected="false" aria-controls="panel-drives" data-tab="drives" tabindex="-1">行程</button>
+        <button type="button" class="tab-button" id="tab-charges" role="tab" aria-selected="false" aria-controls="panel-charges" data-tab="charges" tabindex="-1">充电</button>
+        <button type="button" class="tab-button" id="tab-battery" role="tab" aria-selected="false" aria-controls="panel-battery" data-tab="battery" tabindex="-1">电池</button>
+        <button type="button" class="tab-button" id="tab-driving" role="tab" aria-selected="false" aria-controls="panel-driving" data-tab="driving" tabindex="-1">驾驶</button>
+      </div>
+    </nav>
+
+    <main>
+      <section class="tab-panel grid" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview" data-tab-panel="overview">
+        <section class="card span-8" id="card-battery">
         <div class="card-head">
           <h2>电量 / 续航趋势</h2>
           <span class="card-sub">电量 % · 续航 km</span>
         </div>
         <div class="chart chart-lg" id="chart-battery"></div>
-      </section>
+        </section>
 
-      <section class="card span-4" id="card-status">
+        <section class="card span-4" id="card-status">
         <div class="card-head">
           <h2>车辆状态</h2>
           <span class="card-sub">实时</span>
         </div>
         <div id="status-body" class="card-body"></div>
-      </section>
+        </section>
 
-      <section class="card span-8" id="card-daily">
+        <section class="card span-8" id="card-daily">
         <div class="card-head">
           <h2>每日里程 / 能耗</h2>
           <span class="card-sub">里程 km · 能耗 kWh/100km</span>
         </div>
         <div class="chart" id="chart-daily"></div>
-      </section>
+        </section>
 
-      <section class="card span-4" id="card-states">
+        <section class="card span-4" id="card-states">
         <div class="card-head">
           <h2>状态时长</h2>
           <span class="card-sub">按状态占比</span>
         </div>
         <div class="chart" id="chart-states"></div>
-      </section>
+        </section>
 
-      <section class="card span-8" id="card-map">
+        <section class="card span-8" id="card-map">
         <div class="card-head">
           <h2>位置与轨迹</h2>
           <span class="card-sub">最近位置</span>
         </div>
         <div id="map" class="map"></div>
         <div id="map-caption" class="map-caption">正在获取位置…</div>
-      </section>
+        </section>
 
-      <section class="card span-4" id="card-info">
+        <section class="card span-4" id="card-info">
         <div class="card-head">
           <h2>数据概览</h2>
           <span class="card-sub">只读 TeslaMate</span>
         </div>
         <div id="info-body" class="card-body"></div>
+        </section>
       </section>
 
-      <section class="card span-12" id="card-drives">
+      <section class="tab-panel grid" id="panel-drives" role="tabpanel" aria-labelledby="tab-drives" data-tab-panel="drives" hidden>
+        <section class="card span-12" id="card-drives">
         <div class="card-head">
           <h2>行程明细</h2>
           <span class="card-sub">点击查看轨迹</span>
@@ -116,9 +129,11 @@
         <div class="card-foot">
           <button id="drive-more" class="btn ghost more" type="button" hidden>加载更多</button>
         </div>
+        </section>
       </section>
 
-      <section class="card span-12" id="card-charges">
+      <section class="tab-panel grid" id="panel-charges" role="tabpanel" aria-labelledby="tab-charges" data-tab-panel="charges" hidden>
+        <section class="card span-12" id="card-charges">
         <div class="card-head">
           <h2>充电记录</h2>
           <span class="card-sub">点击查看充电曲线</span>
@@ -142,9 +157,9 @@
         <div class="card-foot">
           <button id="charge-more" class="btn ghost more" type="button" hidden>加载更多</button>
         </div>
-      </section>
+        </section>
 
-      <section class="card span-12" id="card-charging-analysis">
+        <section class="card span-12" id="card-charging-analysis">
         <div class="card-head">
           <h2>充电分析</h2>
           <span class="card-sub">快充 / 慢充 · 电费 · 效率</span>
@@ -154,27 +169,31 @@
           <div class="chart" id="chart-charge-mix"></div>
           <div class="chart" id="chart-charge-daily"></div>
         </div>
+        </section>
       </section>
 
-      <section class="card span-6" id="card-battery-health">
+      <section class="tab-panel grid" id="panel-battery" role="tabpanel" aria-labelledby="tab-battery" data-tab-panel="battery" hidden>
+        <section class="card span-6" id="card-battery-health">
         <div class="card-head">
           <h2>电池健康 · 满电续航</h2>
           <span class="card-sub">额定续航 ÷ 电量 · 按天中位数</span>
         </div>
         <div id="battery-health-stats" class="kv-grid four"></div>
         <div class="chart" id="chart-battery-health"></div>
-      </section>
+        </section>
 
-      <section class="card span-6" id="card-vampire-drain">
+        <section class="card span-6" id="card-vampire-drain">
         <div class="card-head">
           <h2>静置掉电</h2>
           <span class="card-sub">停车未充电 · 电量下降</span>
         </div>
         <div id="vampire-drain-stats" class="kv-grid four"></div>
         <div class="chart" id="chart-vampire-drain"></div>
+        </section>
       </section>
 
-      <section class="card span-12" id="card-driving-behavior">
+      <section class="tab-panel grid" id="panel-driving" role="tabpanel" aria-labelledby="tab-driving" data-tab-panel="driving" hidden>
+        <section class="card span-12" id="card-driving-behavior">
         <div class="card-head">
           <h2>驾驶行为</h2>
           <span class="card-sub">5 秒功率桶 · ≥100kW 加速 / ≤-40kW 回收</span>
@@ -184,6 +203,7 @@
           <div class="chart" id="chart-speed-dist"></div>
           <div class="chart" id="chart-driving-daily"></div>
         </div>
+        </section>
       </section>
     </main>
   </div>

@@ -505,7 +505,7 @@ def get_drive(drive_id):
     if not d.get("end_address"):
         d["end_address"] = resolved[idx] or _coord_label(d.get("end_lat"), d.get("end_lng"))
 
-    max_track = 300
+    max_track = 80
     track = db.query(
         """select date, latitude, longitude, speed, power, battery_level, elevation, inside_temp, outside_temp
            from (

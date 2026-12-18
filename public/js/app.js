@@ -111,6 +111,71 @@
     }
   }
 
+  function activateTab(name, shouldResize) {
+    var buttons = doc.querySelectorAll('.tab-button[data-tab]');
+    var panels = doc.querySelectorAll('.tab-panel[data-tab-panel]');
+    var found = false;
+
+    for (var i = 0; i < buttons.length; i += 1) {
+      var button = buttons[i];
+      var active = button.getAttribute('data-tab') === name;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-selected', active ? 'true' : 'false');
+      button.tabIndex = active ? 0 : -1;
+      if (active) found = true;
+    }
+
+    for (var j = 0; j < panels.length; j += 1) {
+      var panel = panels[j];
+      var visible = panel.getAttribute('data-tab-panel') === name;
+      panel.hidden = !visible;
+      panel.setAttribute('aria-hidden', visible ? 'false' : 'true');
+    }
+
+    if (!found) return;
+
+    if (shouldResize !== false) {
+      setTimeout(function () {
+        C.resizeAll();
+        if (global.TeslaMap && typeof global.TeslaMap.resize === 'function') {
+          try {
+            global.TeslaMap.resize();
+          } catch (e) {
+            /* ignore */
+          }
+        }
+      }, 60);
+    }
+  }
+
+  function bindTabs() {
+    var nav = doc.querySelector('.tab-list');
+    if (!nav) return;
+
+    nav.addEventListener('click', function (e) {
+      var button = e.target.closest ? e.target.closest('.tab-button[data-tab]') : null;
+      if (!button) return;
+      activateTab(button.getAttribute('data-tab'));
+    });
+
+    nav.addEventListener('keydown', function (e) {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+      var buttons = Array.prototype.slice.call(nav.querySelectorAll('.tab-button[data-tab]'));
+      var current = buttons.indexOf(doc.activeElement);
+      if (current < 0) return;
+      e.preventDefault();
+
+      var next = current;
+      if (e.key === 'ArrowLeft') next = (current - 1 + buttons.length) % buttons.length;
+      if (e.key === 'ArrowRight') next = (current + 1) % buttons.length;
+      if (e.key === 'Home') next = 0;
+      if (e.key === 'End') next = buttons.length - 1;
+
+      activateTab(buttons[next].getAttribute('data-tab'));
+      buttons[next].focus();
+    });
+  }
+
   function touchUpdated() {
     C.state.lastUpdated = Date.now();
     var el = $('updated-at');
@@ -799,6 +864,8 @@
   // --- 启动 ---------------------------------------------------------------
   function boot() {
     bindHeader();
+    bindTabs();
+    activateTab('overview', false);
     syncRangeButtons();
     syncDemoBadge();
     initMap();
