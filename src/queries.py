@@ -19,6 +19,11 @@ _CAR_FIELDS = "id, name, model, vin, marketing_name, trim_badging, efficiency, e
 
 def norm_days(days, max_days: int = DEFAULT_DAYS) -> int:
     """规范化 days 参数，0 或负数表示“全部”。"""
+    aliases = {"week": 7, "month": 30, "year": 365}
+    if isinstance(days, str):
+        alias = aliases.get(days.strip().lower())
+        if alias is not None:
+            days = alias
     n = util.parse_int(days)
     if n is None or n <= 0:
         return max_days

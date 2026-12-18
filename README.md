@@ -166,7 +166,7 @@ python tools\backup_database.py restore "C:\Users\you\teslamate-backups\teslamat
 | 参数 | 说明 |
 |---|---|
 | `car` | 车辆 id，缺省取第一辆 |
-| `days` | 统计窗口天数，缺省 30；`0` 表示全部 |
+| `days` | 统计窗口天数，缺省 30；`0` 表示全部；`week` / `month` / `year` 分别对应 7 / 30 / 365 天 |
 | `limit` / `offset` | 列表分页，默认 50 / 0，`limit` 上限 200 |
 | `demo=1` | 使用演示数据，不查询数据库 |
 

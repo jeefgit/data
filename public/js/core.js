@@ -10,10 +10,12 @@
   var params = new URLSearchParams(global.location.search);
 
   // --- 全局状态 -----------------------------------------------------------
+  var rawDays = params.get('days');
+  var parsedDays = rawDays === null ? 30 : Number(rawDays);
   var state = {
     demo: params.get('demo') === '1',
     carId: params.get('car') ? Number(params.get('car')) : null,
-    days: params.get('days') ? Number(params.get('days')) : 30,
+    days: rawDays !== null && isNaN(parsedDays) ? rawDays : parsedDays,
     meta: null,
     summary: null,
     cars: [],

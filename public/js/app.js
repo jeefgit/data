@@ -94,8 +94,7 @@
     if (!box) return;
     var buttons = box.querySelectorAll('button[data-days]');
     for (var i = 0; i < buttons.length; i += 1) {
-      var d = Number(buttons[i].getAttribute('data-days'));
-      var active = d === Number(C.state.days);
+      var active = buttons[i].getAttribute('data-days') === String(C.state.days);
       buttons[i].classList.toggle('active', active);
       buttons[i].setAttribute('aria-pressed', active ? 'true' : 'false');
     }
@@ -441,12 +440,14 @@
     var total = s.totals || {};
     var period = s.period || {};
     var stateLabel = st.state ? C.stateInfo(st.state).label : '';
+    var periodLabels = { week: '本周', month: '本月', year: '本年' };
     var periodLabel =
-      Number(C.state.days) === 0
+      periodLabels[C.state.days] ||
+      (Number(C.state.days) === 0
         ? '全部'
         : Number(period.days) > 0
         ? '近 ' + period.days + ' 天'
-        : '全部';
+        : '全部');
 
     row.innerHTML = [
       kpi('当前电量', n(pos.battery_level, 0), '%', stateLabel || '--'),
@@ -757,8 +758,10 @@
       box.addEventListener('click', function (e) {
         var btn = e.target.closest ? e.target.closest('button[data-days]') : null;
         if (!btn) return;
-        var days = Number(btn.getAttribute('data-days'));
-        if (isNaN(days) || days === Number(C.state.days)) return;
+        var rawDays = btn.getAttribute('data-days');
+        var days = Number(rawDays);
+        if (isNaN(days)) days = rawDays;
+        if (String(days) === String(C.state.days)) return;
         C.state.days = days;
         onFilterChanged();
       });
